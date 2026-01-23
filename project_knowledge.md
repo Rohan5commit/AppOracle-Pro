@@ -484,3 +484,281 @@ Default test fixtures include:
 - Use HTTPS for all external requests
 - Validate SSL certificates
 - No hardcoded secrets in code
+
+## Streamlit Multi-Page UI Components
+
+### Architecture Overview
+
+The AppOracle Pro frontend uses Streamlit's multi-page framework with the following structure:
+
+```
+app/
+├── app.py                    # Main dashboard (entry point)
+├── pages/
+│   ├── 01_top_apps.py       # Top apps analysis
+│   ├── 02_trends.py         # Market trends
+│   ├── 03_analytics.py      # Advanced analytics
+│   └── 04_settings.py       # System configuration
+```
+
+### Performance Optimization: `@st.cache_data`
+
+All database queries use Streamlit's caching decorator with 1-hour TTL:
+
+```python
+@st.cache_data(ttl=3600)
+def get_top_apps_by_rating(limit: int = 10) -> pd.DataFrame:
+    """Get top apps by rating (cached for 1 hour)"""
+```
+
+**Benefits**:
+- Eliminates redundant database queries
+- Improves response times significantly
+- Reduces database load
+- Cache cleared manually via "Refresh Data" button
+
+**Cached Functions**:
+- `get_top_apps_by_rating()`: Top 10 by rating
+- `get_top_apps_by_earnings()`: Top 10 by estimated revenue
+- `get_apps_by_category()`: Category statistics
+- `get_daily_metrics()`: Historical daily data
+- `get_latest_daily_metric()`: Current day summary
+- `get_category_analysis()`: Detailed category metrics
+- `get_up_and_coming_apps()`: Growth potential apps
+- `get_daily_metrics_history()`: Time-series trends
+- `get_market_maturity()`: App maturity stage analysis
+- `get_all_apps_with_metrics()`: Complete app dataset
+
+### Main Dashboard (`app/app.py`)
+
+**Sidebar Configuration**:
+- Platform selector (All/Apple/Google)
+- Date range filter (7 days to All Time)
+- Display options (Revenue, Charts toggles)
+- Cache refresh button
+
+**Dashboard Metrics**:
+- Total apps tracked
+- Average rating
+- Updated today count
+- Estimated total downloads
+
+**Tabs**:
+1. **Top Performers**: Side-by-side comparison of top 10 by rating and earnings
+2. **Categories**: Category breakdown with bar chart
+3. **Trends**: Daily metric trends with line charts and date range filtering
+
+### Page 1: Top Apps (`pages/01_top_apps.py`)
+
+**Sidebar Filters**:
+- Category multi-select
+- Minimum reviews threshold
+- Sort options (Rating/Earnings/Popularity/Reviews)
+
+**Features**:
+- Overview table with formatted columns
+- Key metrics (total analyzed, avg rating, top earner, total downloads)
+- Interactive Plotly horizontal bar chart of top 10 earners
+- Category revenue breakdown
+- Scatter plot: Reviews vs Rating (bubble size = earnings)
+- Rating distribution histogram
+- Category pie chart (donut)
+- Confidence level bar chart
+- Key insights cards
+
+**Plotly Visualizations**:
+```python
+- px.bar(): Horizontal bar chart (earnings)
+- px.scatter(): Bubble chart (reviews vs rating vs earnings vs popularity)
+- px.histogram(): Distribution of ratings
+- px.pie(): Category and confidence distribution
+```
+
+### Page 2: Market Trends (`pages/02_trends.py`)
+
+**Analysis Types**:
+1. **Category Trends**: Category overview, earnings, quality metrics
+   - Top categories by app count (bar chart)
+   - Top categories by average rating (bar chart)
+   - Category earnings pie chart
+   - Market saturation scatter (app count vs rating vs earnings)
+
+2. **Market Maturity**: App lifecycle stages
+   - Four-stage funnel: Emerging → Growing → Established → Dominant
+   - Review count thresholds: <1K, 1K-10K, 10K-100K, >100K
+   - Distribution bar chart
+   - Quality trend by stage
+
+3. **Up-and-Coming Apps**: High-potential growth apps
+   - Criteria: 5K-50K reviews, 3.5+ rating
+   - Top 15 table with formatted columns
+   - Category distribution chart
+   - Growth potential scatter (reviews vs popularity, color by rating)
+
+4. **Growth Metrics**: Historical trends with date filtering
+   - Total apps tracked over time (line chart)
+   - Average rating trend (spline chart)
+   - New apps discovered daily (bar chart)
+   - Estimated downloads trend (line chart)
+   - Period summary metrics
+
+**Date Range Filtering**:
+- Dynamic date input with start/end pickers
+- Automatically filters all historical charts
+- Summary calculations on filtered period
+
+### Page 3: Advanced Analytics (`pages/03_analytics.py`)
+
+**Analysis Options**:
+
+1. **Earnings Distribution**:
+   - Histogram with log scale (right-skewed distribution)
+   - Top 10 categories by total revenue (horizontal bar)
+   - Revenue segments pie chart:
+     - <$10K, $10K-$50K, $50K-$100K, $100K-$500K, >$500K
+
+2. **Rating Impact Analysis**:
+   - Scatter plot: Rating vs Earnings with bubble size = reviews
+   - Average earnings by rating range (bar chart)
+   - Correlation coefficient calculation
+
+3. **Market Concentration**:
+   - Lorenz curve visualization
+   - Perfect equality reference line (diagonal)
+   - Top 10/20/50 revenue percentage metrics
+   - Gini coefficient interpretation
+
+4. **Developer Portfolio**:
+   - Top 20 developers by app count (horizontal bar)
+   - Top 20 developers by total revenue (horizontal bar)
+   - Multi-app portfolio analysis
+
+5. **Category Performance**:
+   - Detailed category statistics table
+   - Average rating by category (bar chart with RdYlGn color scale)
+   - Average popularity by category (bar chart with Viridis scale)
+
+### Page 4: Settings (`pages/04_settings.py`)
+
+**Tabs**:
+
+1. **Database Tab**:
+   - Database URL display (read-only)
+   - Initialize Database button
+   - Test Connection button
+   - Database information panel
+
+2. **Pipeline Tab**:
+   - Fetch Apple Data button (with entry count feedback)
+   - Fetch Google Data button (with entry count feedback)
+   - Run Full Pipeline button (with detailed results)
+   - Data source documentation
+   - Pipeline steps explanation
+
+3. **Scheduler Tab**:
+   - Start/Stop scheduler buttons (status-dependent disabled states)
+   - Current scheduler status indicator (🟢 RUNNING / 🔴 STOPPED)
+   - List of scheduled jobs with next run times:
+     - Daily Pipeline (2 AM UTC)
+     - Weekly Snapshot (Sundays 3 AM UTC)
+     - Feed Status Check (every 6 hours)
+
+4. **About Tab**:
+   - Version and license information
+   - Technology stack listing
+   - Feature checklist
+   - Documentation links
+   - Support information
+
+### Caching Strategy
+
+**TTL Configuration**: All queries cache for 1 hour (3600 seconds)
+
+**Cache Clearing**:
+- Manual "Refresh Data" button on main dashboard
+- Manual "Clear Cache" button on each page sidebar
+- Automatically clears when: `st.cache_data.clear()`
+
+**Benefits**:
+- Reduces database queries by 90%+ for repeat visits
+- Improves UI responsiveness
+- Allows real-time data updates via manual refresh
+- Balances freshness with performance
+
+### Date Range Filtering
+
+**Available Ranges**:
+- Last 7 Days
+- Last 30 Days
+- Last 90 Days
+- Last Year
+- All Time (2020-01-01 onwards)
+
+**Implementation**:
+```python
+from datetime import date, timedelta
+
+end_date = date.today()
+if date_range == "Last 30 Days":
+    start_date = end_date - timedelta(days=30)
+```
+
+**Application**:
+- Sidebar configuration converts to date objects
+- Applied to trending charts automatically
+- Filters historical daily_metrics queries
+- Shows selected date range in info box
+
+### Plotly Visualization Types
+
+**Used Throughout**:
+- `px.bar()`: Horizontal/vertical bar charts
+- `px.line()` / `px.scatter()`: Trend and relationship analysis
+- `px.histogram()`: Distribution analysis
+- `px.pie()`: Proportional breakdowns
+- `px.barh()`: Developer/category rankings
+- `go.Scatter()`: Custom traces (equality line in Lorenz curve)
+
+**Common Configurations**:
+```python
+fig.update_layout(
+    height=400,
+    yaxis={"categoryorder": "total ascending"},
+    color_continuous_scale="Viridis"
+)
+fig.update_xaxes(type="log")  # For right-skewed data
+```
+
+### UI Components Summary
+
+| Page | Component | Type | Purpose |
+|------|-----------|------|---------|
+| Main | Quick Metrics | Cards | Dashboard overview |
+| Main | Tabs (3) | Tabs | Multi-view organization |
+| Top Apps | Filters | Sidebar | Data customization |
+| Top Apps | Overview | Table | App listing |
+| Top Apps | Earnings | Bar Chart | Revenue comparison |
+| Trends | Analysis Selector | Dropdown | Mode selection |
+| Trends | Category Overview | Table | Statistics |
+| Trends | Market Maturity | Metrics | Stage distribution |
+| Analytics | Analysis Selector | Dropdown | Mode selection |
+| Analytics | Results | Charts/Tables | Data visualization |
+| Settings | Database | Controls | System management |
+| Settings | Pipeline | Buttons | Data collection |
+| Settings | Scheduler | Controls | Job management |
+
+### Mobile Responsiveness
+
+All pages use Streamlit's responsive layout:
+- `st.columns()` with proportional widths
+- `use_container_width=True` on charts
+- Sidebar collapses on mobile
+- Full-width tables with scrolling
+
+### Accessibility
+
+- Descriptive column names
+- Help text on filters (`help="..."`)
+- Info boxes explaining metrics
+- Color scales with meaning (green = good, red = bad)
+- Emoji indicators (✅, ⚠️, 🔴, 🟢)

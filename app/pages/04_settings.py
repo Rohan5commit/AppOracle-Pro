@@ -1,0 +1,402 @@
+"""
+Settings Page - AppOracle Pro
+
+Configuration, pipeline control, and system management.
+
+References: data/pipeline.py, scheduler.py
+"""
+
+import streamlit as st
+import sys
+import os
+import logging
+
+# Add parent directory to path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+from data.pipeline import (
+    DatabaseConfig,
+    PipelineOrchestrator,
+    DataFetcher,
+)
+from scheduler import get_scheduler, start_scheduler, stop_scheduler
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+st.set_page_config(
+    page_title="Settings - AppOracle Pro",
+    page_icon="⚙️",
+    layout="wide"
+)
+
+st.title("⚙️ Settings & Configuration")
+st.markdown("#### System configuration, data pipeline control, and scheduler management")
+
+# Create tabs
+tab1, tab2, tab3, tab4 = st.tabs(
+    ["🗄️ Database", "🔄 Pipeline", "⏰ Scheduler", "ℹ️ About"]
+)
+
+# ===========================
+# Tab 1: Database Configuration
+# ===========================
+
+with tab1:
+    st.subheader("🗄️ Database Configuration")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("### Database Connection")
+        db_url = os.getenv("DATABASE_URL", "sqlite:///./apporacle.db")
+        st.text_input("Database URL", value=db_url, disabled=True)
+
+        st.markdown("### Quick Actions")
+
+        col1_db, col2_db = st.columns(2)
+
+        with col1_db:
+            if st.button("🔄 Initialize Database", use_container_width=True):
+                try:
+                    with st.spinner("Initializing database..."):
+                        DatabaseConfig.init_db()
+                    st.success("✅ Database initialized successfully")
+                except Exception as e:
+                    st.error(f"❌ Initialization failed: {str(e)}")
+                    logger.error(f"DB init error: {str(e)}")
+
+        with col2_db:
+            if st.button("📊 Test Connection", use_container_width=True):
+                try:
+                    with st.spinner("Testing connection..."):
+                        session = DatabaseConfig.get_session()
+                        session.execute("SELECT 1")
+                        session.close()
+                    st.success("✅ Connection successful")
+                except Exception as e:
+                    st.error(f"❌ Connection failed: {str(e)}")
+                    logger.error(f"Connection error: {str(e)}")
+
+    with col2:
+        st.markdown("### Database Information")
+        st.info(
+            "**Current Configuration**:\n\n"
+            f"**URL**: {db_url}\n\n"
+            "**Supported Databases**:\n"
+            "- SQLite (default, file-based)\n"
+            "- PostgreSQL (recommended for production)\n"
+            "- MySQL/MariaDB\n\n"
+            "**Tables**:\n"
+            "- apps (tracked applications)\n"
+            "- app_metrics (time-series data)\n"
+            "- daily_metrics (aggregated stats)\n"
+            "- rss_feeds (feed sources)\n"
+            "- data_snapshots (backups)"
+        )
+
+# ===========================
+# Tab 2: Data Pipeline Control
+# ===========================
+
+with tab2:
+    st.subheader("🔄 Data Pipeline Control")
+    st.markdown("Manually trigger data collection from RSS feeds")
+
+    st.markdown("### Quick Actions")
+
+    col1, col2, col3 = st.columns(3)
+
+    # Apple fetch button
+    with col1:
+        if st.button("📱 Fetch Apple Data", use_container_width=True):
+            with st.spinner("Fetching Apple RSS feed..."):
+                try:
+                    apple_data = DataFetcher.fetch_apple_rss()
+
+                    if apple_data.get("error"):
+                        st.error(f"❌ Error: {apple_data['error']}")
+                    else:
+                        entry_count = len(apple_data.get("entries", []))
+                        st.success(f"✅ Successfully fetched {entry_count} entries")
+
+                        col_a, col_b = st.columns(2)
+                        with col_a:
+                            st.metric("Entries", entry_count)
+                        with col_b:
+                            st.metric("Status", "✓ Active")
+                except Exception as e:
+                    st.error(f"❌ Error: {str(e)}")
+                    logger.error(f"Apple fetch error: {str(e)}")
+
+    # Google fetch button
+    with col2:
+        if st.button("🔍 Fetch Google Data", use_container_width=True):
+            with st.spinner("Fetching Google feed..."):
+                try:
+                    google_data = DataFetcher.fetch_google_top()
+
+                    if google_data.get("error"):
+                        st.error(f"❌ Error: {google_data['error']}")
+                    else:
+                        entry_count = len(google_data.get("entries", []))
+                        st.success(f"✅ Successfully fetched {entry_count} entries")
+
+                        col_a, col_b = st.columns(2)
+                        with col_a:
+                            st.metric("Entries", entry_count)
+                        with col_b:
+                            st.metric("Status", "✓ Active")
+                except Exception as e:
+                    st.error(f"❌ Error: {str(e)}")
+                    logger.error(f"Google fetch error: {str(e)}")
+
+    # Full pipeline button
+    with col3:
+        if st.button("🚀 Run Full Pipeline", use_container_width=True):
+            with st.spinner("Running full pipeline..."):
+                try:
+                    results = PipelineOrchestrator.run_full_pipeline(apple=True, google=True)
+                    st.success("✅ Pipeline executed successfully")
+
+                    # Display results
+                    col_a1, col_a2 = st.columns(2)
+                    with col_a1:
+                        st.subheader("Apple Results")
+                        st.metric("Inserted", results["apple"].get("inserted", 0))
+                        st.metric("Updated", results["apple"].get("updated", 0))
+                        st.metric("Errors", results["apple"].get("errors", 0))
+
+                    with col_a2:
+                        st.subheader("Google Results")
+                        st.metric("Inserted", results["google"].get("inserted", 0))
+                        st.metric("Updated", results["google"].get("updated", 0))
+                        st.metric("Errors", results["google"].get("errors", 0))
+
+                    if results.get("daily_metrics", {}).get("success"):
+                        st.success("✅ Daily metrics calculated")
+                    else:
+                        st.warning("⚠️ Daily metrics calculation skipped")
+
+                except Exception as e:
+                    st.error(f"❌ Pipeline failed: {str(e)}")
+                    logger.error(f"Pipeline error: {str(e)}")
+
+    st.markdown("---")
+
+    st.markdown("### Pipeline Information")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("**Data Sources**")
+        st.markdown("""
+        - **Apple RSS**: https://rss.apple.com/feeds/apps/
+          - Daily App Store updates
+          - Includes rankings, ratings, descriptions
+
+        - **Google Feeds**: https://www.google.com/feeds/apps/
+          - Development challenges
+          - Announcements and updates
+        """)
+
+    with col2:
+        st.markdown("**Pipeline Steps**")
+        st.markdown("""
+        1. **Fetch**: Collect data from RSS feeds
+        2. **Parse**: Extract and structure data
+        3. **Normalize**: Clean and validate entries
+        4. **Upsert**: Store in database (insert/update)
+        5. **Calculate**: Aggregate daily metrics
+
+        Each step includes error handling and logging.
+        """)
+
+# ===========================
+# Tab 3: Scheduler Configuration
+# ===========================
+
+with tab3:
+    st.subheader("⏰ Background Scheduler Control")
+
+    scheduler = get_scheduler()
+    is_running = scheduler.is_running()
+
+    col1, col2 = st.columns(2)
+
+    # Scheduler control buttons
+    with col1:
+        if st.button(
+            "▶️ Start Scheduler",
+            use_container_width=True,
+            disabled=is_running,
+            key="start_btn"
+        ):
+            try:
+                with st.spinner("Starting scheduler..."):
+                    start_scheduler()
+                st.success("✅ Scheduler started")
+                st.rerun()
+            except Exception as e:
+                st.error(f"❌ Failed to start: {str(e)}")
+                logger.error(f"Scheduler start error: {str(e)}")
+
+    with col2:
+        if st.button(
+            "⏹️ Stop Scheduler",
+            use_container_width=True,
+            disabled=not is_running,
+            key="stop_btn"
+        ):
+            try:
+                with st.spinner("Stopping scheduler..."):
+                    stop_scheduler()
+                st.success("✅ Scheduler stopped")
+                st.rerun()
+            except Exception as e:
+                st.error(f"❌ Failed to stop: {str(e)}")
+                logger.error(f"Scheduler stop error: {str(e)}")
+
+    st.markdown("---")
+
+    # Status
+    st.markdown("### Scheduler Status")
+
+    if is_running:
+        st.success("🟢 **RUNNING** - Scheduled jobs are active")
+
+        jobs = scheduler.get_jobs()
+        if jobs:
+            st.markdown("**Scheduled Jobs**:")
+
+            for job in jobs:
+                col_j1, col_j2 = st.columns([2, 1])
+
+                with col_j1:
+                    st.markdown(f"**{job.name}** (ID: `{job.id}`)")
+
+                with col_j2:
+                    if job.next_run_time:
+                        st.text(f"Next run: {job.next_run_time.strftime('%Y-%m-%d %H:%M:%S')}")
+        else:
+            st.info("No scheduled jobs configured")
+
+    else:
+        st.warning("🔴 **STOPPED** - Scheduled jobs are inactive")
+
+    st.markdown("---")
+
+    st.markdown("### Default Scheduled Jobs")
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        st.markdown("#### Daily Pipeline")
+        st.markdown("""
+        **Schedule**: 2:00 AM UTC daily
+
+        **Function**: Fetch and process data from Apple and Google
+
+        **Output**: Updates apps, metrics, and snapshots
+        """)
+
+    with col2:
+        st.markdown("#### Weekly Snapshot")
+        st.markdown("""
+        **Schedule**: Sundays 3:00 AM UTC
+
+        **Function**: Create full data backup
+
+        **Output**: Stored in data_snapshots table
+        """)
+
+    with col3:
+        st.markdown("#### Feed Status Check")
+        st.markdown("""
+        **Schedule**: Every 6 hours
+
+        **Function**: Monitor RSS feed health
+
+        **Output**: Status in rss_feeds table
+        """)
+
+# ===========================
+# Tab 4: About
+# ===========================
+
+with tab4:
+    st.subheader("ℹ️ About AppOracle Pro")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("### System Information")
+        st.markdown("""
+        **Version**: 1.0.0
+
+        **Created**: January 2024
+
+        **License**: MIT
+
+        **Repository**: https://github.com/seanebones-lang/AppOracle-Pro
+        """)
+
+    with col2:
+        st.markdown("### Technology Stack")
+        st.markdown("""
+        - **Frontend**: Streamlit 2.4.0
+        - **Backend**: Python, SQLAlchemy 2.0.23
+        - **Data**: Pandas 2.3.0, NumPy
+        - **Visualization**: Plotly 5.17.0
+        - **Scheduling**: APScheduler 3.10.4
+        - **Database**: PostgreSQL, MySQL, SQLite
+        """)
+
+    st.markdown("---")
+
+    st.markdown("### Features")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("""
+        ✅ Real-time RSS feed data collection
+        ✅ Comprehensive earnings estimation
+        ✅ Market trend analysis
+        ✅ Category performance tracking
+        ✅ Historical data preservation
+        """)
+
+    with col2:
+        st.markdown("""
+        ✅ Interactive Plotly visualizations
+        ✅ Streamlit caching for performance
+        ✅ Background job scheduling
+        ✅ Multi-database support
+        ✅ Detailed logging and error handling
+        """)
+
+    st.markdown("---")
+
+    st.markdown("### Documentation")
+
+    st.info("""
+    **Full documentation available in**:
+    - `README.md` - Project overview and setup
+    - `project_knowledge.md` - Database schema, architecture, and TODOs
+    - `Dockerfile` - Container deployment
+    - Source code docstrings - Function and module documentation
+    """)
+
+    st.markdown("---")
+
+    st.markdown("### Support")
+
+    st.markdown("""
+    For issues, questions, or contributions:
+    - Open an issue on GitHub
+    - Check existing documentation
+    - Review source code comments
+    - Check logs in `scheduler.py` output
+    """)
