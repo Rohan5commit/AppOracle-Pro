@@ -1,0 +1,14 @@
+[build]
+builder = "dockerfile"
+dockerfilePath = "./Dockerfile"
+
+[deploy]
+startCommand = "streamlit run app/app.py --server.port=$PORT --server.address=0.0.0.0"
+healthcheckPath = "/_stcore/health"
+healthcheckTimeout = 30
+
+[env]
+PYTHONUNBUFFERED = "1"
+STREAMLIT_SERVER_HEADLESS = "true"
+STREAMLIT_SERVER_RUNONCALL = "false"
+STREAMLIT_SERVER_MAXUPLOADSIZE = "200"

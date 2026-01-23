@@ -383,6 +383,23 @@ All configuration is managed through `.env` file:
 
 See `.env.example` for all available options.
 
+## Scheduled Jobs
+
+AppOracle Pro uses APScheduler to manage automated background tasks:
+
+| Job Name | Schedule | Frequency | Purpose |
+|----------|----------|-----------|---------|
+| Daily Pipeline | 2:00 AM UTC | Daily | Fetch and process app data from RSS feeds |
+| Weekly Snapshot | 3:00 AM UTC (Sunday) | Weekly | Create data backup for historical analysis |
+| Feed Status Check | Every 6 hours | Recurring | Monitor RSS feed health and connectivity |
+| AI Predictions | 4:00 AM UTC (Monday) | Weekly | Generate market predictions using Grok |
+
+**Job Configuration** (scheduler.py):
+- All jobs implement idempotent operations
+- Automatic retry on failure with logging
+- Graceful error handling with fallbacks
+- Jobs can be dynamically added/removed at runtime
+
 ## Performance Considerations
 
 - Implement connection pooling for database
@@ -1052,3 +1069,435 @@ Or test via Settings page:
 3. Click "Run Full Pipeline"
 4. Check logs for prediction job output
 5. View predictions in UI
+
+---
+
+## Monitoring & Operations Guide
+
+### System Health Dashboard
+
+#### Key Performance Indicators (KPIs)
+
+**1. Data Pipeline Health**
+
+```
+Pipeline Success Rate (Target: >99%)
+├── Daily data fetch success
+├── Parse success rate
+├── Database insert success
+└── Error count per cycle
+
+Calculation:
+success_rate = (successful_runs / total_runs) * 100
+Alert: < 95% for 24 hours
+```
+
+**2. Database Performance**
+
+```
+Query Performance Metrics
+├── Average query time: Target <100ms
+├── P95 query time: Target <500ms
+├── Connection pool utilization: Target <70%
+├── Cache hit rate: Target >90%
+├── Database size growth: Track for capacity
+└── Disk I/O utilization: Monitor for bottlenecks
+
+Query Types to Monitor:
+- get_top_apps_detailed() - Most frequent (1000+ calls/day)
+- get_all_apps_with_metrics() - Analytics page (100+ calls/day)
+- get_category_metrics() - Trends page (50+ calls/day)
+```
+
+**3. Application Performance**
+
+```
+User Experience Metrics
+├── Page load time: Target <2 seconds
+│   - Home: <1s
+│   - Top Apps: <2s
+│   - Analytics: <3s
+├── Cache effectiveness:
+│   - Memory usage: Monitor heap growth
+│   - Cache hits: Track Streamlit @st.cache_data hits
+├── Error rate: Target <0.1%
+└── Active sessions: Track for scaling needs
+```
+
+**4. API & External Service Health**
+
+```
+Grok AI Service (for predictions)
+├── API availability: Target >99.9%
+├── Average response time: <30 seconds
+├── Error rate: <1%
+├── Daily quota usage: Monitor for limits
+└── Fallback activation: Count of times mocks used
+
+RSS Feed Health
+├── Apple feed availability: Target >99%
+├── Google feed availability: Target >99%
+├── Feed parse rate: Target >95%
+├── Items per fetch: Track for anomalies
+└── Last successful fetch: Alert if >24h old
+```
+
+### Monitoring Implementation
+
+#### Logging Configuration
+
+**Structured Logging**
+```python
+import logging
+from datetime import datetime
+
+# Format: [TIMESTAMP] [LEVEL] [MODULE] MESSAGE
+logger = logging.getLogger(__name__)
+handler = logging.FileHandler('logs/app.log')
+formatter = logging.Formatter(
+    '[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s'
+)
+handler.setFormatter(formatter)
+logger.addHandler(handler)
+
+# Log examples:
+logger.info(f"Pipeline execution: {total_apps} apps processed")
+logger.warning(f"Feed fetch failed: {error_msg}, retrying...")
+logger.error(f"Database error: {exception}, rolling back transaction")
+```
+
+**Log Rotation**
+```python
+from logging.handlers import RotatingFileHandler
+
+handler = RotatingFileHandler(
+    'logs/app.log',
+    maxBytes=10*1024*1024,  # 10MB per file
+    backupCount=10           # Keep 10 files
+)
+```
+
+#### Metrics Collection
+
+**Pipeline Metrics**
+```python
+from scheduler import SchedulerManager
+import json
+from datetime import datetime
+
+class MetricsCollector:
+    @staticmethod
+    def log_pipeline_run(source, inserted, updated, errors, duration_secs):
+        """Log pipeline execution metrics"""
+        metrics = {
+            "timestamp": datetime.utcnow().isoformat(),
+            "source": source,
+            "inserted": inserted,
+            "updated": updated,
+            "errors": errors,
+            "duration_secs": duration_secs,
+            "success_rate": ((inserted + updated) / (inserted + updated + errors)) * 100
+        }
+        logger.info(f"Pipeline metrics: {json.dumps(metrics)}")
+        return metrics
+```
+
+**Database Metrics**
+```python
+from sqlalchemy import event
+from data.pipeline import DatabaseConfig
+
+query_times = []
+
+@event.listens_for(DatabaseConfig.engine, "after_cursor_execute")
+def receive_after_cursor_execute(conn, cursor, statement, parameters, 
+                                  context, executemany):
+    """Track database query execution time"""
+    import time
+    now = time.time()
+    total_time = now - conn.info.setdefault('query_start_time', now)
+    logger.debug(f"Query took {total_time:.3f}s: {statement[:100]}")
+    query_times.append(total_time)
+```
+
+#### Alert Configuration
+
+**Alerts to Monitor** (recommended Thresholds)
+
+```yaml
+Alerts:
+  # Critical - Page down
+  - name: "Database Connection Failed"
+    condition: "connection_errors > 5 in 5 minutes"
+    action: "Page on-call, check PostgreSQL service"
+    
+  - name: "API Rate Limit Exceeded"
+    condition: "grok_api_errors > 10 in 1 hour"
+    action: "Page DevOps, check API quota"
+
+  # High Priority - Service degradation
+  - name: "Pipeline Failed"
+    condition: "last_successful_run > 24 hours ago"
+    action: "Investigate, check logs for errors"
+    
+  - name: "Cache Hit Rate Drop"
+    condition: "cache_hit_rate < 80% for 1 hour"
+    action: "Review cache TTL settings, query patterns"
+    
+  - name: "High Error Rate"
+    condition: "error_rate > 1% for 10 minutes"
+    action: "Check application logs, restart if needed"
+
+  # Medium Priority - Monitoring
+  - name: "Database Disk Usage High"
+    condition: "disk_usage > 80% of capacity"
+    action: "Schedule archival, review retention policy"
+    
+  - name: "Slow Queries"
+    condition: "p95_query_time > 500ms for 30 minutes"
+    action: "Review slow query log, optimize indexes"
+```
+
+### Scheduled Monitoring Tasks
+
+**Daily Checks** (Run at 1 AM UTC)
+```python
+def daily_health_check():
+    """Daily system health verification"""
+    checks = {
+        "database_connection": check_db_connectivity(),
+        "data_freshness": check_last_update_time(),
+        "error_logs": count_errors_in_last_24h(),
+        "disk_space": check_disk_usage(),
+        "backup_status": check_last_successful_backup()
+    }
+    
+    if any(not v for v in checks.values()):
+        send_alert("Daily health check failed", checks)
+```
+
+**Weekly Analysis** (Run at Sunday 5 AM UTC)
+```python
+def weekly_performance_report():
+    """Generate weekly performance metrics"""
+    return {
+        "avg_pipeline_duration": calculate_avg_pipeline_time(),
+        "total_apps_tracked": count_unique_apps(),
+        "new_apps_discovered": count_new_apps_this_week(),
+        "error_rate": calculate_error_rate(),
+        "cache_effectiveness": calculate_cache_metrics(),
+        "prediction_accuracy": validate_previous_predictions()
+    }
+```
+
+### Log Analysis & Troubleshooting
+
+**Common Log Patterns**
+
+```bash
+# Pipeline failures
+grep "Pipeline failed\|Database error\|Connection refused" logs/app.log
+
+# Performance issues
+grep "Query took.*s" logs/app.log | sort -t: -k3 -rn | head -20
+
+# API errors
+grep "Grok API\|xai-grok-sdk" logs/app.log
+
+# Authentication issues
+grep "authentication_status\|login error\|credentials" logs/app.log
+```
+
+**Debugging Commands**
+
+```bash
+# Check database connectivity
+python -c "from models import App; session = get_session(); print(session.query(App).count())"
+
+# Verify scheduler status
+python -c "from scheduler import get_scheduler; s = get_scheduler(); print(s.list_jobs())"
+
+# Test Grok API
+python -c "from ai_simulations import GrokSimulator; g = GrokSimulator(); print(g.test_connection())"
+
+# View recent errors
+tail -f logs/app.log | grep -i error
+```
+
+### Performance Tuning
+
+**Database Optimization**
+
+```sql
+-- Create indices for frequently queried columns
+CREATE INDEX idx_app_rating ON apps(rating DESC);
+CREATE INDEX idx_app_category ON apps(category);
+CREATE INDEX idx_metric_date ON app_metrics(app_id, date);
+CREATE INDEX idx_daily_metric_date ON daily_metrics(date DESC);
+
+-- Analyze query plans
+EXPLAIN ANALYZE
+SELECT a.name, COUNT(m.id) as metric_count
+FROM apps a
+LEFT JOIN app_metrics m ON a.id = m.app_id
+GROUP BY a.id
+ORDER BY a.rating DESC
+LIMIT 10;
+```
+
+**Caching Strategy**
+
+```python
+# Current caching configuration
+@st.cache_data(ttl=3600)  # 1 hour - Balance freshness vs performance
+def get_top_apps_detailed():
+    # Most frequently accessed data
+    pass
+
+@st.cache_data(ttl=7200)  # 2 hours - Less frequently accessed
+def get_all_apps_with_metrics():
+    pass
+
+@st.cache_data(ttl=86400)  # 24 hours - Rarely changes
+def get_category_definitions():
+    pass
+
+# Clear cache when needed
+if st.button("Clear Cache"):
+    st.cache_data.clear()
+```
+
+**Connection Pooling**
+
+```python
+from sqlalchemy import create_engine
+from sqlalchemy.pool import QueuePool
+
+engine = create_engine(
+    DATABASE_URL,
+    poolclass=QueuePool,
+    pool_size=10,           # Connections in pool
+    max_overflow=20,        # Extra connections if needed
+    pool_timeout=30,        # Seconds to wait for connection
+    pool_recycle=3600,      # Recycle connections after 1 hour
+    pool_pre_ping=True      # Test connections before using
+)
+```
+
+### Disaster Recovery
+
+**Backup Strategy**
+
+```bash
+# Daily database backup (run at midnight UTC)
+0 0 * * * pg_dump $DATABASE_URL > backups/apporacle_$(date +\%Y\%m\%d).sql.gz
+
+# Weekly full backup to cloud storage
+0 2 * * 0 aws s3 cp backups/ s3://apporacle-backups/ --recursive
+
+# Retention: Keep 30 days of daily, 12 weeks of weekly
+```
+
+**Recovery Procedure**
+
+```bash
+# Restore from backup
+gunzip -c backups/apporacle_20240101.sql.gz | psql $DATABASE_URL
+
+# Verify recovery
+psql $DATABASE_URL -c "SELECT COUNT(*) FROM apps;"
+
+# Check data consistency
+python -c "from data.pipeline import DatabaseConfig; session = DatabaseConfig.get_session(); print(f'Apps: {session.query(App).count()}')"
+```
+
+### Scaling Considerations
+
+**When to Scale Horizontally**
+
+```
+- Active sessions > 100 concurrent
+- Page load time > 3 seconds consistently
+- Cache hit rate < 75%
+- Database connections approaching pool_size
+- CPU utilization > 80% for > 30 minutes
+```
+
+**Scaling Strategy**
+
+```yaml
+Load Balancer (Nginx/HAProxy)
+  ↓
+Streamlit Container 1 (Auto-scaling)
+Streamlit Container 2
+Streamlit Container 3
+  ↓
+Connection Pool (PgBouncer/ProxySQL)
+  ↓
+PostgreSQL Primary
+  ↓
+PostgreSQL Replica (Read-only, for analytics)
+```
+
+**Database Scaling**
+
+```
+Current: 10K apps, 365K metrics/year
+Growth: +100 apps/day, +36.5K metrics/year
+
+Capacity Plan:
+- Year 1: 50K apps, 400K metrics (current)
+- Year 2: 85K apps, 850K metrics (+200% growth)
+- Year 3: 150K apps, 1.5M metrics (+100% growth)
+
+Action: Add read replica at 50% capacity
+```
+
+### Monitoring Tools Integration
+
+**Recommended Monitoring Stack**
+
+```
+Prometheus (Metrics collection)
+    ↓
+Grafana (Visualization dashboard)
+    ↓
+AlertManager (Alert routing)
+    ↓
+Slack/PagerDuty (Notifications)
+```
+
+**Example Prometheus Queries**
+
+```promql
+# Cache hit rate
+rate(streamlit_cache_hits[5m]) / (rate(streamlit_cache_hits[5m]) + rate(streamlit_cache_misses[5m]))
+
+# Pipeline success rate
+rate(pipeline_success[24h]) / (rate(pipeline_success[24h]) + rate(pipeline_failure[24h]))
+
+# Average query time
+histogram_quantile(0.95, rate(db_query_duration_seconds_bucket[5m]))
+```
+
+### Documentation & Runbooks
+
+**Runbook: Pipeline Failure**
+
+1. Check logs: `tail -100 logs/app.log | grep -i error`
+2. Verify feeds: `curl -I https://rss.apple.com/feeds/apps/`
+3. Check database: `psql $DATABASE_URL -c "SELECT 1"`
+4. Review recent changes: `git log --oneline -10`
+5. Restart service: `systemctl restart apporacle-app`
+6. Monitor recovery: `watch -n 5 'psql $DATABASE_URL -c "SELECT COUNT(*) FROM apps"'`
+
+**Runbook: High Database Load**
+
+1. Check active connections: `SELECT count(*) FROM pg_stat_activity;`
+2. Kill long-running queries: `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE duration > interval '1 hour';`
+3. Analyze slow queries: `SELECT query FROM pg_stat_statements ORDER BY mean_time DESC LIMIT 10;`
+4. Check index usage: `SELECT schemaname, tablename, indexname, idx_scan FROM pg_stat_user_indexes ORDER BY idx_scan ASC;`
+5. Consider adding indexes or upgrading instance
+
+This monitoring framework ensures AppOracle Pro maintains high availability,
+performance, and data integrity in production environments.
