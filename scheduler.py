@@ -232,6 +232,57 @@ class JobHandlers:
             logger.error(f"Feed status check failed: {str(e)}")
             return {}
 
+    @staticmethod
+    def generate_ai_predictions():
+        """Generate AI predictions for emerging app opportunities"""
+        logger.info("Generating AI predictions...")
+
+        try:
+            # Import here to avoid circular dependencies
+            from ai_simulations import predict_top_builds
+            from data.pipeline import DatabaseConfig
+            from models import App
+
+            session = DatabaseConfig.get_session()
+
+            # Get category metrics
+            apps = session.query(App).all()
+            categories = {}
+
+            for app in apps:
+                cat = app.category or "Unknown"
+                if cat not in categories:
+                    categories[cat] = {
+                        "name": cat,
+                        "app_count": 0,
+                        "avg_rating": 0,
+                        "total_reviews": 0
+                    }
+                categories[cat]["app_count"] += 1
+                categories[cat]["avg_rating"] += app.rating
+                categories[cat]["total_reviews"] += app.review_count
+
+            # Calculate averages
+            category_list = []
+            for cat_data in categories.values():
+                if cat_data["app_count"] > 0:
+                    cat_data["avg_rating"] /= cat_data["app_count"]
+                    category_list.append(cat_data)
+
+            session.close()
+
+            # Get predictions
+            predictions = predict_top_builds(
+                sorted(category_list, key=lambda x: x["app_count"], reverse=True)[:10]
+            )
+
+            logger.info(f"Generated {len(predictions)} app build predictions")
+            return {"predictions_count": len(predictions), "status": "success"}
+
+        except Exception as e:
+            logger.error(f"AI prediction generation failed: {str(e)}")
+            return {"status": "error", "error": str(e)}
+
 
 class DefaultJobs:
     """Default job configurations"""
@@ -260,13 +311,22 @@ class DefaultJobs:
         "name": "RSS Feed Status Check"
     }
 
+    # AI predictions generation - Weekly on Monday at 4 AM UTC
+    AI_PREDICTIONS = {
+        "func": JobHandlers.generate_ai_predictions,
+        "trigger": CronTrigger(day_of_week="mon", hour=4, minute=0),
+        "id": "ai_predictions",
+        "name": "Weekly AI Predictions"
+    }
+
     @classmethod
     def get_all(cls):
         """Get all default job configurations"""
         return [
             cls.DAILY_PIPELINE,
             cls.WEEKLY_SNAPSHOT,
-            cls.FEED_STATUS_CHECK
+            cls.FEED_STATUS_CHECK,
+            cls.AI_PREDICTIONS
         ]
 
 
