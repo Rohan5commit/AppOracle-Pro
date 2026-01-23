@@ -762,3 +762,293 @@ All pages use Streamlit's responsive layout:
 - Info boxes explaining metrics
 - Color scales with meaning (green = good, red = bad)
 - Emoji indicators (✅, ⚠️, 🔴, 🟢)
+
+## AI Predictions & Simulations
+
+### Architecture
+
+AI-powered predictions use Grok's fast reasoning capabilities for:
+- Monte Carlo simulations on app market trends
+- Predictive analytics for emerging app opportunities
+- App build recommendations with specs
+- Pricing strategy recommendations
+- Marketing strategy analysis
+
+### Core Module: `ai_simulations.py`
+
+**GrokSimulator Class**:
+```python
+from ai_simulations import GrokSimulator
+
+simulator = GrokSimulator()  # Auto-loads GROK_API_KEY from env
+```
+
+**Key Methods**:
+
+1. **monte_carlo_trends()** - Monte Carlo simulation on category growth
+   - Input: Historical trend data (JSON)
+   - Simulations: Configurable (default 1000)
+   - Output:
+     ```json
+     {
+       "median_growth": 0.15,
+       "percentile_5": 0.05,
+       "percentile_95": 0.35,
+       "mean_growth": 0.18,
+       "volatility": 0.12,
+       "probability_growth": 0.85,
+       "confidence": 0.72,
+       "recommendation": "BUY"
+     }
+     ```
+
+2. **predict_category_growth()** - Category-specific growth forecast
+   - Analyzes market saturation
+   - Identifies growth drivers
+   - Forecasts 6-month and 12-month growth
+   - Recommends positioning (Premium/Standard/Budget)
+
+3. **predict_app_builds()** - Top 10 app build predictions
+   - Output: Array of 10 predicted apps with:
+     - Name, category, target audience
+     - Core features (3-5 items)
+     - Pricing recommendation
+     - Revenue potential estimate
+     - Market entry difficulty (1-10)
+     - Build time estimate (weeks)
+     - Competitive advantage
+     - Success probability (0-100%)
+
+4. **analyze_marketing_strategy()** - Marketing recommendations
+   - Target audience demographics
+   - Marketing channel allocation (5 channels)
+   - Messaging strategy
+   - User acquisition cost estimate
+   - Launch timeline
+   - Growth hacking tactics
+
+### API Configuration
+
+**Environment Variables**:
+```bash
+GROK_API_KEY=your_grok_api_key_here
+```
+
+**Graceful Degradation**:
+- If GROK_API_KEY not set: Uses mock predictions
+- If xai-grok-sdk not installed: Logs warning, uses mock data
+- All methods return sensible defaults on error
+
+### Prompting Strategy
+
+Grok API calls use:
+- **Fast Reasoning**: `use_fast_reasoning=True` for quick inference
+- **Temperature**: 0.7-0.8 for balanced creativity
+- **Max Tokens**: Adaptive (1000-3000 depending on task)
+- **JSON Parsing**: Robust extraction from various response formats
+
+**Example Prompt** (Monte Carlo):
+```
+Use fast reasoning to perform Monte Carlo simulation analysis.
+
+Historical Trends Data:
+{trends_json}
+
+Task: Analyze 1000 Monte Carlo simulations on app category growth.
+
+Please provide:
+1. Median growth rate across all simulations
+2. 5th percentile growth (pessimistic scenario)
+3. 95th percentile growth (optimistic scenario)
+4. Mean growth rate
+5. Growth volatility (standard deviation)
+6. Probability of positive growth
+7. Confidence in predictions
+8. Investment recommendation
+
+Return ONLY valid JSON with exact fields...
+```
+
+### Page 3: Predictions (`pages/03_predictions.py`)
+
+**Features**:
+
+1. **Top 10 App Builds Tab**:
+   - Expandable cards for each predicted app
+   - Build details: audience, price, time, revenue
+   - Difficulty visualization (red/white circles)
+   - Comparison charts:
+     - Revenue vs Build Difficulty scatter
+     - Success probability by category bar chart
+
+2. **Category Growth Tab**:
+   - Growth projections table (6M/12M forecasts)
+   - Market size pie chart
+   - Quality comparison by category
+
+3. **Market Opportunities Tab**:
+   - Identified high-growth categories
+   - Underserved niches table
+   - Opportunity score matrix (market size vs competition vs growth)
+   - Opportunity ranking by score
+
+4. **Pricing Strategy Tab**:
+   - Recommended pricing by app type
+   - IAP (In-App Purchase) strategies
+   - Annual revenue per user estimates
+   - Price sensitivity analysis
+   - User adoption by price point visualization
+
+5. **Marketing Plans Tab**:
+   - Launch strategy by app type (Freemium/Premium/Subscription)
+   - Marketing channel budget allocation
+   - Go-to-market timeline with phases
+   - Key activities and expected growth
+
+**Caching**:
+- Category metrics cached for 1 hour
+- Grok predictions cached for 1 hour
+- Manual refresh available via sidebar button
+
+### Scheduler Integration
+
+**Weekly AI Predictions Job**:
+- **Schedule**: Every Monday at 4:00 AM UTC
+- **Job ID**: `ai_predictions`
+- **Function**: `JobHandlers.generate_ai_predictions()`
+- **Output**: Logs prediction count and status
+
+**Execution Flow**:
+```
+Weekly Job Trigger (Mon 4 AM)
+    ↓
+get_grok_simulator()
+    ↓
+predict_app_builds(categories, market_gaps)
+    ↓
+Log: Predictions generated ({count} apps)
+    ↓
+Cache cleared for fresh predictions
+```
+
+### Prediction Workflow
+
+```
+Database Query
+    ↓
+Extract Category Metrics
+(app count, avg rating, total reviews)
+    ↓
+Prepare JSON Payload
+(top 10 categories)
+    ↓
+Call Grok API
+(monte_carlo_trends + predict_app_builds)
+    ↓
+Parse JSON Response
+(robust extraction, default handling)
+    ↓
+Enrich with Calculations
+(market size, growth drivers, etc)
+    ↓
+Display in Streamlit UI
+(expandable cards, visualizations)
+    ↓
+Cache for 1 hour
+```
+
+### Output Examples
+
+**Predicted App Build**:
+```json
+{
+  "rank": 1,
+  "name": "HealthSync Pro",
+  "category": "Health & Fitness",
+  "audience": "Fitness enthusiasts, 25-45",
+  "features": [
+    "AI workout recommendation",
+    "Social challenges",
+    "Wearable integration",
+    "Nutrition tracking"
+  ],
+  "price": 9.99,
+  "revenue_potential": 2500000.0,
+  "difficulty": 6,
+  "build_time": 16,
+  "advantage": "Unique AI personalization engine",
+  "success_probability": 0.78
+}
+```
+
+**Market Opportunity**:
+```json
+{
+  "niche": "Cross-platform gaming",
+  "market_size": 2.5,
+  "growth_rate": 0.22,
+  "competition": 0.85,
+  "opportunity_score": 0.78
+}
+```
+
+### Error Handling
+
+**Fallback Mechanism**:
+- If Grok API fails → Use mock predictions
+- If JSON parsing fails → Return empty/default structure
+- If DB query fails → Skip that data source
+- If xai-grok-sdk not installed → Disable AI features, log warning
+
+**Logging**:
+- INFO: Job execution, predictions generated
+- WARNING: API unavailable, falling back to mocks
+- ERROR: API errors, parsing failures, DB issues
+
+### Future Enhancements
+
+- [ ] Real-time prediction updates (not just weekly)
+- [ ] A/B testing predictions against actuals
+- [ ] Fine-tuned Grok models for app-specific predictions
+- [ ] Collaborative filtering for similar apps
+- [ ] Sentiment analysis on market trends
+- [ ] Competitive intelligence tracking
+- [ ] User cohort predictions
+
+### Dependencies
+
+- **xai-grok-sdk==4.1.0**: Grok API client
+- Uses existing: pandas, sqlalchemy, requests, logging
+
+### Configuration
+
+Update `.env` with:
+```
+GROK_API_KEY=your_api_key_here
+```
+
+Or use environment variable directly:
+```bash
+export GROK_API_KEY=your_api_key_here
+streamlit run app/app.py
+```
+
+### Testing
+
+Run predictions directly:
+```python
+from ai_simulations import GrokSimulator
+
+simulator = GrokSimulator()
+predictions = simulator.predict_app_builds([
+    {"name": "Games", "app_count": 500000}
+])
+print(f"Predicted {len(predictions)} apps")
+```
+
+Or test via Settings page:
+1. Ensure GROK_API_KEY is set
+2. Navigate to Settings → Pipeline
+3. Click "Run Full Pipeline"
+4. Check logs for prediction job output
+5. View predictions in UI
