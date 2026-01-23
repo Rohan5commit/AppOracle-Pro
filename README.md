@@ -2,8 +2,8 @@
 
 **Advanced analytics and AI-powered predictions for mobile app success**
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![Streamlit](https://img.shields.io/badge/streamlit-2.4.0-red.svg)](https://streamlit.io/)
+[![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
+[![Streamlit](https://img.shields.io/badge/streamlit-2.6.0-red.svg)](https://streamlit.io/)
 [![PostgreSQL](https://img.shields.io/badge/database-postgresql-336791.svg)](https://www.postgresql.org/)
 
 ---
@@ -78,8 +78,8 @@ The system collects real-time data from Apple and Google app stores via RSS feed
 
 ### Prerequisites
 
-- Python 3.11+
-- PostgreSQL 12+ (or MySQL 8+, or SQLite for local dev)
+- Python 3.13+
+- PostgreSQL 15+ (or MySQL 8.1+, or SQLite for local dev)
 - pip/pipenv for dependency management
 - Docker (optional, for containerized deployment)
 
@@ -159,7 +159,7 @@ The system collects real-time data from Apple and Google app stores via RSS feed
        depends_on:
          - db
      db:
-       image: postgres:15
+       image: postgres:16
        environment:
          - POSTGRES_PASSWORD=password
          - POSTGRES_DB=apporacle
@@ -471,7 +471,7 @@ View coverage report: `open htmlcov/index.html`
 
 ### Code Standards
 
-- Python 3.11+ with type hints
+- Python 3.13+ with type hints
 - PEP 8 style guide
 - Docstrings for all functions
 - Unit tests for new features
