@@ -162,16 +162,28 @@ class JobHandlers:
 
     @staticmethod
     def create_data_snapshot():
-        """Create a data snapshot for backup"""
+        """Create a data snapshot for backup (idempotent - only creates one per day)"""
         logger.info("Creating data snapshot...")
 
         try:
             session = DatabaseConfig.get_session()
 
             # Get all apps data as JSON
-            from models import App, AppMetric
+            from models import App, AppMetric, DataSnapshot
             import json
             from datetime import date
+            from sqlalchemy import func
+
+            # Check if snapshot already exists for today (idempotent)
+            today = date.today()
+            existing_snapshot = session.query(DataSnapshot).filter(
+                func.date(DataSnapshot.created_at) == today
+            ).first()
+
+            if existing_snapshot:
+                logger.info(f"Snapshot already exists for {today}, skipping creation")
+                session.close()
+                return True
 
             apps = session.query(App).all()
             apps_data = [
@@ -186,7 +198,7 @@ class JobHandlers:
             ]
 
             snapshot = DataSnapshot(
-                snapshot_date=date.today(),
+                snapshot_date=today,
                 apps_count=len(apps_data),
                 data_json={"apps": apps_data}
             )
