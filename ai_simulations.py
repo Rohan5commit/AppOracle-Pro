@@ -61,6 +61,24 @@ def validate_builds_list(builds: List[Dict]) -> bool:
     return all(validate_json_response(b, REQUIRED_BUILD_KEYS) for b in builds[:3])
 
 
+def derive_market_gaps_from_simulations(sim_results: List[Dict]) -> Dict[str, List[str]]:
+    """Build market gap hints from high-volatility / high-growth categories."""
+    gaps: Dict[str, List[str]] = {}
+    for r in sim_results:
+        if r.get("status") != "ok":
+            continue
+        cat = r.get("category", "Unknown")
+        if r.get("median_growth_pct", 0) > 8:
+            gaps[cat] = [
+                "AI-powered personalization",
+                "Offline-first experience",
+                "Cross-platform sync",
+            ]
+        elif r.get("volatility", 0) > 15:
+            gaps[cat] = ["Niche underserved segment", "Premium positioning"]
+    return gaps
+
+
 __all__ = [
     "GrokSimulator",
     "resolve_ai_provider",
@@ -708,24 +726,6 @@ def run_monte_carlo_simulation(trends_data: str) -> Dict:
     """
     simulator = get_grok_simulator()
     return simulator.monte_carlo_trends(trends_data)
-
-
-def derive_market_gaps_from_simulations(sim_results: List[Dict]) -> Dict[str, List[str]]:
-    """Build market gap hints from high-volatility / high-growth categories."""
-    gaps: Dict[str, List[str]] = {}
-    for r in sim_results:
-        if r.get("status") != "ok":
-            continue
-        cat = r.get("category", "Unknown")
-        if r.get("median_growth_pct", 0) > 8:
-            gaps[cat] = [
-                "AI-powered personalization",
-                "Offline-first experience",
-                "Cross-platform sync",
-            ]
-        elif r.get("volatility", 0) > 15:
-            gaps[cat] = ["Niche underserved segment", "Premium positioning"]
-    return gaps
 
 
 def predict_top_builds(
