@@ -29,6 +29,9 @@ st.set_page_config(
     layout="wide"
 )
 
+from app.auth_gate import ensure_authenticated
+ensure_authenticated()
+
 st.title("🔍 Advanced Analytics")
 st.markdown("#### Detailed metrics analysis and business intelligence")
 

@@ -76,6 +76,9 @@ st.set_page_config(
     layout="wide"
 )
 
+from app.auth_gate import ensure_authenticated
+ensure_authenticated()
+
 st.title("🤖 AI-Powered Predictions")
 st.markdown("#### Market forecasts and app build recommendations powered by Grok")
 

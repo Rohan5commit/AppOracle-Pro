@@ -43,7 +43,11 @@ def render_lineage_banner(extra: Optional[str] = None) -> None:
     """Show data lineage: app count, last ingest, model version, AI mode."""
     try:
         health = get_ingest_health()
-        ai_mode = os.getenv("AI_PROVIDER", "auto")
+        try:
+            from ai_simulations import resolve_ai_provider
+            ai_mode = resolve_ai_provider()
+        except Exception:
+            ai_mode = os.getenv("AI_PROVIDER", "auto")
         parts = [
             f"**{health['total_apps']}** apps",
             f"**{health['apps_with_reviews_pct']}%** with reviews",

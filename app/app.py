@@ -36,14 +36,21 @@ from data.pipeline import (
 )
 from utils import EarningsEstimator, MetricsCalculator, DataFormatter, safe_nlargest
 from app.ui_theme import apply_chart_style, plotly_config, render_lineage_banner, render_empty_state
+from app.auth_gate import ensure_authenticated
 from models import App, DailyMetric, AppMetric
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Load environment variables
+# Load environment variables (.env + optional Streamlit secrets)
 load_dotenv()
+try:
+    from app.config_manager import ENV_PATH, apply_to_environment, read_env_file
+    if ENV_PATH.is_file():
+        apply_to_environment(read_env_file())
+except ImportError:
+    pass
 
 # Configure Streamlit page
 st.set_page_config(
@@ -244,6 +251,18 @@ def clear_all_caches():
 
 def main():
     """Main application entry point"""
+    ensure_authenticated()
+
+    try:
+        from app.config_manager import config_status
+        status = config_status()
+        if not status["env_file_exists"]:
+            st.info(
+                "First time here? Open **Settings → Setup & API Keys** to configure Grok and the database "
+                "without editing files by hand."
+            )
+    except ImportError:
+        pass
 
     # Header
     col1, col2, col3 = st.columns([1, 2, 1])

@@ -60,6 +60,7 @@ logs/
 # Streamlit
 .streamlit/*
 !.streamlit/config.toml
+!.streamlit/secrets.toml.example
 .streamlit_cache/
 streamlit_cache/
 
@@ -73,5 +74,6 @@ Thumbs.db
 
 # Project specific
 config/secrets.yaml
+config/credentials.yaml
 output/
 temp/

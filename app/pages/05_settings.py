@@ -24,6 +24,14 @@ from scheduler import get_scheduler, start_scheduler, stop_scheduler
 from data.seed import seed_demo_data
 from data.health import get_ingest_health
 from ai_simulations import GrokSimulator
+from app.config_manager import (
+    PUBLIC_CONFIG,
+    config_status,
+    get as cfg_get,
+    mask_secret,
+    read_env_file,
+    save_env_file,
+)
 
 def _resolve_ai_provider() -> str:
     try:
@@ -42,13 +50,107 @@ st.set_page_config(
     layout="wide"
 )
 
+from app.auth_gate import ensure_authenticated
+ensure_authenticated()
+
 st.title("⚙️ Settings & Configuration")
 st.markdown("#### System configuration, data pipeline control, and scheduler management")
 
 # Create tabs
-tab1, tab2, tab3, tab4 = st.tabs(
-    ["🗄️ Database", "🔄 Pipeline", "⏰ Scheduler", "ℹ️ About"]
+tab_setup, tab1, tab2, tab3, tab4 = st.tabs(
+    ["🔑 Setup & API Keys", "🗄️ Database", "🔄 Pipeline", "⏰ Scheduler", "ℹ️ About"]
 )
+
+# ===========================
+# Tab 0: Setup & API Keys (open-source friendly)
+# ===========================
+
+with tab_setup:
+    st.subheader("🔑 Setup & API Keys")
+    status = config_status()
+
+    st.markdown(
+        "Configure AppOracle Pro in the browser. Values are saved to `.env` in the project root "
+        "(gitignored) and applied immediately—no terminal editing required."
+    )
+
+    col_a, col_b, col_c = st.columns(3)
+    with col_a:
+        st.metric("Config file", "Found" if status["env_file_exists"] else "Will be created")
+    with col_b:
+        st.metric("Grok", "Ready" if status["grok_configured"] else "Optional")
+    with col_c:
+        st.metric("AI mode", _resolve_ai_provider())
+
+    st.caption(f"Path: `{status['env_path']}` · For Streamlit Cloud, use `.streamlit/secrets.toml` instead.")
+
+    with st.expander("Quick start checklist", expanded=not status["env_file_exists"]):
+        st.markdown(
+            """
+            1. **Save API keys** below (Grok is optional; stats still work without it).
+            2. **Database** tab → **Initialize Database**.
+            3. **Database** tab → **Load Demo Data** (or run pipeline for live Apple charts).
+            4. Explore **Top Apps**, **Trends**, and **Predictions**.
+            """
+        )
+
+    file_values = read_env_file()
+    form_values = {}
+
+    with st.form("api_keys_form"):
+        st.markdown("### API keys & environment")
+        for key, meta in PUBLIC_CONFIG.items():
+            current = cfg_get(key, file_values.get(key, ""))
+            if meta.get("options"):
+                idx = meta["options"].index(current) if current in meta["options"] else 0
+                form_values[key] = st.selectbox(
+                    meta["label"],
+                    meta["options"],
+                    index=idx,
+                    help=meta.get("help"),
+                )
+            elif meta.get("secret"):
+                form_values[key] = st.text_input(
+                    meta["label"],
+                    value=current if current and current != "your_grok_api_key_here" else "",
+                    type="password",
+                    help=meta.get("help"),
+                    placeholder=meta.get("placeholder", ""),
+                )
+            else:
+                form_values[key] = st.text_input(
+                    meta["label"],
+                    value=current,
+                    help=meta.get("help"),
+                    placeholder=meta.get("placeholder", ""),
+                )
+
+        save_clicked = st.form_submit_button("💾 Save configuration", use_container_width=True)
+
+    if save_clicked:
+        updates = {k: v for k, v in form_values.items() if v is not None}
+        try:
+            path = save_env_file(updates)
+            st.session_state.pop("app_config_overrides", None)
+            st.success(f"Configuration saved to `{path}`")
+            st.cache_data.clear()
+        except Exception as e:
+            st.error(f"Could not save configuration: {e}")
+            logger.error("Config save error: %s", e)
+
+    st.markdown("### Current values (masked)")
+    for key, meta in PUBLIC_CONFIG.items():
+        val = cfg_get(key, "")
+        display = mask_secret(val) if meta.get("secret") else (val or "(not set)")
+        st.text(f"{meta['label']}: {display}")
+
+    st.markdown("### Test connections")
+    if st.button("Test Grok connection", use_container_width=True):
+        result = GrokSimulator().test_connection()
+        if result.get("ok"):
+            st.success(result.get("message", "OK"))
+        else:
+            st.warning(result.get("message", "Unavailable"))
 
 # ===========================
 # Tab 1: Database Configuration
@@ -61,8 +163,9 @@ with tab1:
 
     with col1:
         st.markdown("### Database Connection")
-        db_url = os.getenv("DATABASE_URL", "sqlite:///./apporacle.db")
+        db_url = cfg_get("DATABASE_URL", "sqlite:///./apporacle.db")
         st.text_input("Database URL", value=db_url, disabled=True)
+        st.caption("Edit in **Setup & API Keys** tab, then re-initialize if you change database type.")
 
         st.markdown("### Quick Actions")
 
@@ -118,13 +221,7 @@ with tab1:
             st.text(f"{feed['name']}: {feed['status']} — {feed.get('error') or 'OK'}")
 
         st.markdown("### Grok AI")
-        st.caption(f"AI_PROVIDER: {_resolve_ai_provider()}")
-        if st.button("Test Grok connection", use_container_width=True):
-            result = GrokSimulator().test_connection()
-            if result.get("ok"):
-                st.success(result.get("message", "OK"))
-            else:
-                st.warning(result.get("message", "Unavailable"))
+        st.caption(f"Active provider: **{_resolve_ai_provider()}** — configure in **Setup & API Keys**.")
 
     with col2:
         st.markdown("### Database Information")

@@ -44,10 +44,11 @@ class DatabaseConfig:
     @staticmethod
     def get_engine():
         """Get SQLAlchemy engine from environment or use SQLite"""
-        db_url = os.getenv(
-            "DATABASE_URL",
-            "sqlite:///./apporacle.db"
-        )
+        try:
+            from app.config_manager import get
+            db_url = get("DATABASE_URL", "sqlite:///./apporacle.db")
+        except ImportError:
+            db_url = os.getenv("DATABASE_URL", "sqlite:///./apporacle.db")
         return create_engine(db_url, echo=False)
 
     @staticmethod

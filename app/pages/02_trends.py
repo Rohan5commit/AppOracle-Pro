@@ -32,6 +32,9 @@ st.set_page_config(
     layout="wide"
 )
 
+from app.auth_gate import ensure_authenticated
+ensure_authenticated()
+
 st.title("📈 Market Trends")
 st.markdown("#### Analyze app market trends, categories, and emerging opportunities")
 

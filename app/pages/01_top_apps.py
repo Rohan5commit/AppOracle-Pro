@@ -30,6 +30,9 @@ st.set_page_config(
     layout="wide"
 )
 
+from app.auth_gate import ensure_authenticated
+ensure_authenticated()
+
 st.title("🏆 Top Apps")
 st.markdown("#### Discover the most popular and highest-earning apps")
 

@@ -1,5 +1,7 @@
 # AppOracle Pro - Project Knowledge Base
 
+> **Onboarding:** start with [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md). This file is the detailed technical reference (schema, pipeline, historical notes).
+
 ## Data Sources
 
 ### Apple RSS Feed

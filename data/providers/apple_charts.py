@@ -19,6 +19,14 @@ DEFAULT_CHART_URL = (
 )
 
 
+def _cfg(key: str, default: str = "") -> str:
+    try:
+        from app.config_manager import get
+        return get(key, default)
+    except ImportError:
+        return os.getenv(key, default) or default
+
+
 class AppleChartProvider(StoreProvider):
     """Fetches and parses Apple top free applications chart."""
 
@@ -32,9 +40,9 @@ class AppleChartProvider(StoreProvider):
         url: Optional[str] = None,
         timeout: int = 15,
     ):
-        self.country = (country or os.getenv("ITUNES_RSS_COUNTRY", "us")).lower()
+        self.country = (country or _cfg("ITUNES_RSS_COUNTRY", "us")).lower()
         self.limit = limit
-        self.url = url or os.getenv("APPLE_RSS_URL")
+        self.url = url or _cfg("APPLE_RSS_URL", "") or None
         self.timeout = timeout
 
     def chart_url(self) -> str:

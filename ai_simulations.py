@@ -39,12 +39,21 @@ except Exception:
     GrokClient = None
 
 
+def _config_get(key: str, default: str = "") -> str:
+    try:
+        from app.config_manager import get
+        return get(key, default)
+    except ImportError:
+        return os.getenv(key, default) or default
+
+
 def resolve_ai_provider() -> str:
     """Resolve AI provider: auto | grok | mock."""
-    mode = (os.getenv("AI_PROVIDER") or "auto").lower()
+    mode = (_config_get("AI_PROVIDER", "auto") or "auto").lower()
     if mode in ("grok", "mock"):
         return mode
-    if os.getenv("GROK_API_KEY") and GROK_AVAILABLE:
+    grok_key = _config_get("GROK_API_KEY", "")
+    if grok_key and grok_key != "your_grok_api_key_here" and GROK_AVAILABLE:
         return "grok"
     return "mock"
 
@@ -105,7 +114,7 @@ class GrokSimulator:
         Args:
             api_key: Grok API key (defaults to GROK_API_KEY env var)
         """
-        self.api_key = api_key or os.getenv("GROK_API_KEY")
+        self.api_key = api_key or _config_get("GROK_API_KEY", "")
         self.client = None
 
         if not self.api_key:
