@@ -29,6 +29,15 @@ REQUIRED_BUILD_KEYS = {
     "rank", "name", "category", "revenue_potential", "success_probability"
 }
 
+# Grok SDK (optional) — must be initialized before resolve_ai_provider()
+try:
+    from xai_grok_sdk import GrokClient
+    GROK_AVAILABLE = True
+except Exception:
+    logger.warning("xai-grok-sdk not installed. AI simulations will be disabled.")
+    GROK_AVAILABLE = False
+    GrokClient = None
+
 
 def resolve_ai_provider() -> str:
     """Resolve AI provider: auto | grok | mock."""
@@ -52,15 +61,16 @@ def validate_builds_list(builds: List[Dict]) -> bool:
     return all(validate_json_response(b, REQUIRED_BUILD_KEYS) for b in builds[:3])
 
 
-# Try to import Grok SDK (optional - graceful degradation if not available)
-try:
-    # Note: Using a hypothetical SDK. Adjust imports based on actual xai-grok-sdk
-    from xai_grok_sdk import GrokClient
-    GROK_AVAILABLE = True
-except ImportError:
-    logger.warning("xai-grok-sdk not installed. AI simulations will be disabled.")
-    GROK_AVAILABLE = False
-    GrokClient = None
+__all__ = [
+    "GrokSimulator",
+    "resolve_ai_provider",
+    "get_grok_simulator",
+    "predict_top_builds",
+    "derive_market_gaps_from_simulations",
+    "validate_json_response",
+    "validate_builds_list",
+    "GROK_AVAILABLE",
+]
 
 
 class GrokSimulator:

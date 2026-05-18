@@ -23,7 +23,14 @@ from sqlalchemy import text
 from scheduler import get_scheduler, start_scheduler, stop_scheduler
 from data.seed import seed_demo_data
 from data.health import get_ingest_health
-from ai_simulations import GrokSimulator, resolve_ai_provider
+from ai_simulations import GrokSimulator
+
+def _resolve_ai_provider() -> str:
+    try:
+        from ai_simulations import resolve_ai_provider
+        return resolve_ai_provider()
+    except ImportError:
+        return os.getenv("AI_PROVIDER", "auto").lower()
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -111,7 +118,7 @@ with tab1:
             st.text(f"{feed['name']}: {feed['status']} — {feed.get('error') or 'OK'}")
 
         st.markdown("### Grok AI")
-        st.caption(f"AI_PROVIDER: {resolve_ai_provider()}")
+        st.caption(f"AI_PROVIDER: {_resolve_ai_provider()}")
         if st.button("Test Grok connection", use_container_width=True):
             result = GrokSimulator().test_connection()
             if result.get("ok"):
