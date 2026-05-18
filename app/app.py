@@ -9,7 +9,8 @@ Multi-page structure with Streamlit Pages API:
 - pages/01_top_apps.py: Top 10 apps by popularity and earnings
 - pages/02_trends.py: Category trends and up-and-coming apps
 - pages/03_analytics.py: Advanced metrics and analysis
-- pages/04_settings.py: Configuration and pipeline control
+- pages/04_predictions.py: AI-powered predictions
+- pages/05_settings.py: Configuration and pipeline control
 
 References: data/pipeline.py, scheduler.py, utils.py, models.py
 """
@@ -32,7 +33,7 @@ from data.pipeline import (
     DatabaseConfig,
     DataFetcher,
 )
-from utils import EarningsEstimator, MetricsCalculator, DataFormatter
+from utils import EarningsEstimator, MetricsCalculator, DataFormatter, safe_nlargest
 from models import App, DailyMetric, AppMetric
 
 # Configure logging
@@ -92,15 +93,15 @@ def get_top_apps_by_rating(limit: int = 10) -> pd.DataFrame:
         data = []
         for app in apps:
             earnings = EarningsEstimator.estimate_annual_earnings(
-                review_count=app.review_count,
-                rating=app.rating,
+                review_count=app.review_count or 0,
+                rating=app.rating or 0.0,
                 category=app.category or "Unknown"
             )
             data.append({
                 "name": app.name,
                 "category": app.category or "Unknown",
-                "rating": app.rating,
-                "reviews": app.review_count,
+                "rating": app.rating or 0.0,
+                "reviews": app.review_count or 0,
                 "annual_earnings": earnings["annual_earnings"],
                 "confidence": earnings["confidence"]
             })
@@ -122,15 +123,15 @@ def get_top_apps_by_earnings(limit: int = 10) -> pd.DataFrame:
         data = []
         for app in apps:
             earnings = EarningsEstimator.estimate_annual_earnings(
-                review_count=app.review_count,
-                rating=app.rating,
+                review_count=app.review_count or 0,
+                rating=app.rating or 0.0,
                 category=app.category or "Unknown"
             )
             data.append({
                 "name": app.name,
                 "category": app.category or "Unknown",
-                "rating": app.rating,
-                "reviews": app.review_count,
+                "rating": app.rating or 0.0,
+                "reviews": app.review_count or 0,
                 "annual_earnings": earnings["annual_earnings"],
                 "downloads": earnings["estimated_downloads"],
                 "confidence": earnings["confidence"]
@@ -138,9 +139,8 @@ def get_top_apps_by_earnings(limit: int = 10) -> pd.DataFrame:
 
         session.close()
 
-        # Sort by earnings and return top limit
         df = pd.DataFrame(data)
-        return df.nlargest(limit, "annual_earnings")
+        return safe_nlargest(df, limit, "annual_earnings")
     except Exception as e:
         logger.error(f"Error fetching top earners: {str(e)}")
         return pd.DataFrame()
@@ -166,8 +166,8 @@ def get_apps_by_category() -> dict:
                 }
 
             category_stats[cat]["count"] += 1
-            category_stats[cat]["total_rating"] += app.rating
-            category_stats[cat]["total_reviews"] += app.review_count
+            category_stats[cat]["total_rating"] += app.rating or 0.0
+            category_stats[cat]["total_reviews"] += app.review_count or 0
             category_stats[cat]["apps"].append(app.name)
 
         # Calculate averages
@@ -452,5 +452,4 @@ def main():
     )
 
 
-if __name__ == "__main__":
-    main()
+main()

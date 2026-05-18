@@ -16,7 +16,7 @@ from typing import Dict, List, Tuple, Optional
 import feedparser
 import pandas as pd
 import requests
-from sqlalchemy import create_engine, and_
+from sqlalchemy import create_engine, and_, func
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.exc import IntegrityError
 import os
@@ -473,11 +473,11 @@ class MetricsCalculator:
             ).count()
 
             # Calculate average rating
-            avg_rating_result = session.query(pd.func.avg(App.rating)).scalar()
+            avg_rating_result = session.query(func.avg(App.rating)).scalar()
             avg_rating = float(avg_rating_result) if avg_rating_result else 0.0
 
             # Estimate total downloads (sum of review_count * multiplier)
-            total_reviews = session.query(pd.func.sum(App.review_count)).scalar()
+            total_reviews = session.query(func.sum(App.review_count)).scalar()
             total_downloads = int((total_reviews or 0) * 10) if total_reviews else 0
 
             # Create daily metric

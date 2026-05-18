@@ -19,7 +19,9 @@ from data.pipeline import (
     PipelineOrchestrator,
     DataFetcher,
 )
+from sqlalchemy import text
 from scheduler import get_scheduler, start_scheduler, stop_scheduler
+from data.seed import seed_demo_data
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -55,7 +57,7 @@ with tab1:
 
         st.markdown("### Quick Actions")
 
-        col1_db, col2_db = st.columns(2)
+        col1_db, col2_db, col3_db = st.columns(3)
 
         with col1_db:
             if st.button("🔄 Initialize Database", use_container_width=True):
@@ -72,12 +74,30 @@ with tab1:
                 try:
                     with st.spinner("Testing connection..."):
                         session = DatabaseConfig.get_session()
-                        session.execute("SELECT 1")
+                        session.execute(text("SELECT 1"))
                         session.close()
                     st.success("✅ Connection successful")
                 except Exception as e:
                     st.error(f"❌ Connection failed: {str(e)}")
                     logger.error(f"Connection error: {str(e)}")
+
+        with col3_db:
+            if st.button("🌱 Load Demo Data", use_container_width=True):
+                try:
+                    with st.spinner("Loading demo apps and metrics..."):
+                        result = seed_demo_data(force=True)
+                    if result.get("skipped"):
+                        st.info("Demo data already present. Use force reload from pipeline tab if needed.")
+                    else:
+                        st.success(
+                            f"✅ Loaded {result.get('apps', 0)} apps, "
+                            f"{result.get('metrics', 0)} metrics, "
+                            f"{result.get('daily_metrics', 0)} daily records"
+                        )
+                        st.cache_data.clear()
+                except Exception as e:
+                    st.error(f"❌ Demo data load failed: {str(e)}")
+                    logger.error("Seed error: %s", e)
 
     with col2:
         st.markdown("### Database Information")

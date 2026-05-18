@@ -12,13 +12,16 @@ import plotly.express as px
 import plotly.graph_objects as go
 import sys
 import os
+import logging
 from datetime import date, timedelta
+
+logger = logging.getLogger(__name__)
 
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from data.pipeline import DatabaseConfig
-from utils import EarningsEstimator, MetricsCalculator, DataFormatter
+from utils import EarningsEstimator, MetricsCalculator, DataFormatter, safe_sort_values, safe_nlargest
 from models import App, DailyMetric, AppMetric
 
 st.set_page_config(
@@ -58,14 +61,14 @@ def get_category_analysis() -> pd.DataFrame:
                 }
 
             earnings = EarningsEstimator.estimate_annual_earnings(
-                review_count=app.review_count,
-                rating=app.rating,
+                review_count=app.review_count or 0,
+                rating=app.rating or 0.0,
                 category=cat
             )
 
             category_data[cat]["count"] += 1
-            category_data[cat]["total_rating"] += app.rating
-            category_data[cat]["total_reviews"] += app.review_count
+            category_data[cat]["total_rating"] += app.rating or 0.0
+            category_data[cat]["total_reviews"] += app.review_count or 0
             category_data[cat]["total_earnings"] += earnings["annual_earnings"]
             category_data[cat]["apps"].append(app.name)
 
@@ -98,7 +101,7 @@ def get_category_analysis() -> pd.DataFrame:
 
         return pd.DataFrame(rows)
     except Exception as e:
-        st.error(f"Error fetching category analysis: {str(e)}")
+        logger.error("Error fetching category analysis: %s", e)
         return pd.DataFrame()
 
 
@@ -116,19 +119,19 @@ def get_up_and_coming_apps(threshold_reviews: int = 5000, min_rating: float = 3.
         data = []
         for app in apps:
             earnings = EarningsEstimator.estimate_annual_earnings(
-                review_count=app.review_count,
-                rating=app.rating,
+                review_count=app.review_count or 0,
+                rating=app.rating or 0.0,
                 category=app.category or "Unknown"
             )
             pop_index = MetricsCalculator.calculate_popularity_index(
-                rating=app.rating,
-                review_count=app.review_count
+                rating=app.rating or 0.0,
+                review_count=app.review_count or 0
             )
             data.append({
                 "name": app.name,
                 "category": app.category or "Unknown",
-                "rating": app.rating,
-                "reviews": app.review_count,
+                "rating": app.rating or 0.0,
+                "reviews": app.review_count or 0,
                 "annual_earnings": earnings["annual_earnings"],
                 "popularity_index": pop_index
             })
@@ -136,7 +139,7 @@ def get_up_and_coming_apps(threshold_reviews: int = 5000, min_rating: float = 3.
         session.close()
         return pd.DataFrame(data)
     except Exception as e:
-        st.error(f"Error fetching up-and-coming apps: {str(e)}")
+        logger.error("Error fetching up-and-coming apps: %s", e)
         return pd.DataFrame()
 
 
@@ -160,7 +163,7 @@ def get_daily_metrics_history() -> pd.DataFrame:
         session.close()
         return pd.DataFrame(data)
     except Exception as e:
-        st.error(f"Error fetching metrics history: {str(e)}")
+        logger.error("Error fetching metrics history: %s", e)
         return pd.DataFrame()
 
 
@@ -179,11 +182,12 @@ def get_market_maturity() -> pd.DataFrame:
         }
 
         for app in apps:
-            if app.review_count < 1000:
+            reviews = app.review_count or 0
+            if reviews < 1000:
                 maturity_bins["Emerging"].append(app)
-            elif app.review_count < 10000:
+            elif reviews < 10000:
                 maturity_bins["Growing"].append(app)
-            elif app.review_count < 100000:
+            elif reviews < 100000:
                 maturity_bins["Established"].append(app)
             else:
                 maturity_bins["Dominant"].append(app)
@@ -194,7 +198,7 @@ def get_market_maturity() -> pd.DataFrame:
         rows = []
         for stage, apps in maturity_bins.items():
             if apps:
-                avg_rating = sum(a.rating for a in apps) / len(apps)
+                avg_rating = sum(a.rating or 0.0 for a in apps) / len(apps)
                 rows.append({
                     "stage": stage,
                     "count": len(apps),
@@ -203,7 +207,7 @@ def get_market_maturity() -> pd.DataFrame:
 
         return pd.DataFrame(rows)
     except Exception as e:
-        st.error(f"Error fetching market maturity: {str(e)}")
+        logger.error("Error fetching market maturity: %s", e)
         return pd.DataFrame()
 
 
@@ -252,7 +256,7 @@ def show_category_trends():
         return
 
     # Sort by app count
-    df = df.sort_values("app_count", ascending=False)
+    df = safe_sort_values(df, "app_count", ascending=False)
 
     # Tabs
     tab1, tab2, tab3 = st.tabs(["Overview", "Earnings Analysis", "Quality Metrics"])
@@ -606,5 +610,4 @@ def show_growth_metrics():
         st.metric("Est. Downloads", DataFormatter.format_large_number(int(final_downloads)))
 
 
-if __name__ == "__main__":
-    main()
+main()

@@ -12,6 +12,9 @@ import plotly.express as px
 import plotly.graph_objects as go
 import sys
 import os
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -43,13 +46,13 @@ def get_all_apps_with_metrics() -> pd.DataFrame:
         data = []
         for app in apps:
             earnings = EarningsEstimator.estimate_annual_earnings(
-                review_count=app.review_count,
-                rating=app.rating,
+                review_count=app.review_count or 0,
+                rating=app.rating or 0.0,
                 category=app.category or "Unknown"
             )
             pop_index = MetricsCalculator.calculate_popularity_index(
-                rating=app.rating,
-                review_count=app.review_count,
+                rating=app.rating or 0.0,
+                review_count=app.review_count or 0,
                 rank=app.current_rank
             )
 
@@ -57,8 +60,8 @@ def get_all_apps_with_metrics() -> pd.DataFrame:
                 "name": app.name,
                 "category": app.category or "Unknown",
                 "developer": app.developer or "Unknown",
-                "rating": app.rating,
-                "reviews": app.review_count,
+                "rating": app.rating or 0.0,
+                "reviews": app.review_count or 0,
                 "rank": app.current_rank or 0,
                 "annual_earnings": earnings["annual_earnings"],
                 "est_downloads": earnings["estimated_downloads"],
@@ -70,7 +73,7 @@ def get_all_apps_with_metrics() -> pd.DataFrame:
         session.close()
         return pd.DataFrame(data)
     except Exception as e:
-        st.error(f"Error fetching analytics data: {str(e)}")
+        logger.error("Error fetching analytics data: %s", e)
         return pd.DataFrame()
 
 
@@ -242,6 +245,9 @@ def show_market_concentration(df: pd.DataFrame):
 
     # Calculate Gini coefficient
     total_earnings = df["annual_earnings"].sum()
+    if total_earnings <= 0:
+        st.warning("Not enough earnings data for market concentration analysis.")
+        return
     df_sorted = df.sort_values("annual_earnings")
     df_sorted["cumsum"] = df_sorted["annual_earnings"].cumsum() / total_earnings
     df_sorted["cum_count"] = range(1, len(df_sorted) + 1)
@@ -298,9 +304,10 @@ def show_developer_analysis(df: pd.DataFrame):
     col1, col2 = st.columns(2)
 
     with col1:
-        fig_devs = px.barh(
+        fig_devs = px.bar(
             x=dev_counts.values,
             y=dev_counts.index,
+            orientation="h",
             title="Top 20 Developers by App Count",
             labels={"x": "Number of Apps", "y": "Developer"},
             color=dev_counts.values,
@@ -312,9 +319,10 @@ def show_developer_analysis(df: pd.DataFrame):
     with col2:
         # Top developers by earnings
         dev_earnings = df.groupby("developer")["annual_earnings"].sum().nlargest(20)
-        fig_earn = px.barh(
+        fig_earn = px.bar(
             x=dev_earnings.values,
             y=dev_earnings.index,
+            orientation="h",
             title="Top 20 Developers by Total Revenue",
             labels={"x": "Annual Revenue ($)", "y": "Developer"},
             color=dev_earnings.values,
@@ -371,5 +379,4 @@ def show_category_performance(df: pd.DataFrame):
         st.plotly_chart(fig_pop, use_container_width=True)
 
 
-if __name__ == "__main__":
-    main()
+main()

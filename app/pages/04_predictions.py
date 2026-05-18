@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from ai_simulations import GrokSimulator, predict_top_builds
 from data.pipeline import DatabaseConfig
-from utils import DataFormatter
+from utils import DataFormatter, safe_sort_values, safe_nlargest
 from models import App
 
 # Configure logging
@@ -61,8 +61,8 @@ def get_category_metrics() -> pd.DataFrame:
                 }
 
             category_data[cat]["count"] += 1
-            category_data[cat]["total_rating"] += app.rating
-            category_data[cat]["total_reviews"] += app.review_count
+            category_data[cat]["total_rating"] += app.rating or 0.0
+            category_data[cat]["total_reviews"] += app.review_count or 0
 
         # Calculate averages and convert to DataFrame
         rows = []
@@ -75,7 +75,7 @@ def get_category_metrics() -> pd.DataFrame:
             })
 
         session.close()
-        return pd.DataFrame(rows).sort_values("app_count", ascending=False)
+        return safe_sort_values(pd.DataFrame(rows), "app_count", ascending=False)
 
     except Exception as e:
         logger.error(f"Error fetching category metrics: {str(e)}")
@@ -88,18 +88,16 @@ def get_grok_predictions() -> dict:
     try:
         simulator = GrokSimulator()
 
-        if not simulator.is_available():
-            st.warning("⚠️ Grok API not configured. Using mock predictions.")
+        use_mock = not simulator.is_available()
+        if use_mock:
             logger.info("Using mock predictions - Grok API key not available")
 
-        # Get category metrics
         categories_df = get_category_metrics()
 
         if categories_df.empty:
-            return {"error": "No category data available"}
+            return {"error": "No category data available", "mock": use_mock}
 
-        # Prepare category data for Grok
-        top_categories = categories_df.nlargest(10, "app_count").to_dict("records")
+        top_categories = safe_nlargest(categories_df, 10, "app_count").to_dict("records")
 
         # Get market gaps
         market_gaps = {
@@ -126,7 +124,8 @@ def get_grok_predictions() -> dict:
         return {
             "builds": app_builds,
             "timestamp": datetime.now().isoformat(),
-            "status": "success"
+            "status": "success",
+            "mock": use_mock,
         }
 
     except Exception as e:
@@ -177,8 +176,10 @@ def main():
             "simulations and market analysis"
         )
 
-    # Get predictions
     predictions = get_grok_predictions()
+
+    if predictions.get("mock"):
+        st.warning("⚠️ Grok API not configured. Using mock predictions.")
 
     if "error" in predictions:
         st.error(f"❌ Error loading predictions: {predictions.get('error', 'Unknown error')}")
@@ -543,5 +544,4 @@ def show_marketing_plans(predictions: dict):
     st.dataframe(timeline, use_container_width=True)
 
 
-if __name__ == "__main__":
-    main()
+main()

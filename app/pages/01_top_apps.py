@@ -12,13 +12,16 @@ import plotly.express as px
 import plotly.graph_objects as go
 import sys
 import os
+import logging
 from datetime import date, timedelta
+
+logger = logging.getLogger(__name__)
 
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from data.pipeline import DatabaseConfig
-from utils import EarningsEstimator, MetricsCalculator, DataFormatter
+from utils import EarningsEstimator, MetricsCalculator, DataFormatter, safe_sort_values
 from models import App
 
 st.set_page_config(
@@ -44,13 +47,13 @@ def get_top_apps_detailed(limit: int = 20) -> pd.DataFrame:
         data = []
         for app in apps:
             earnings = EarningsEstimator.estimate_annual_earnings(
-                review_count=app.review_count,
-                rating=app.rating,
+                review_count=app.review_count or 0,
+                rating=app.rating or 0.0,
                 category=app.category or "Unknown"
             )
             pop_index = MetricsCalculator.calculate_popularity_index(
-                rating=app.rating,
-                review_count=app.review_count,
+                rating=app.rating or 0.0,
+                review_count=app.review_count or 0,
                 rank=app.current_rank
             )
             data.append({
@@ -69,7 +72,7 @@ def get_top_apps_detailed(limit: int = 20) -> pd.DataFrame:
         session.close()
         return pd.DataFrame(data)
     except Exception as e:
-        st.error(f"Error fetching apps: {str(e)}")
+        logger.error("Error fetching apps: %s", e)
         return pd.DataFrame()
 
 
@@ -361,5 +364,4 @@ def main():
         )
 
 
-if __name__ == "__main__":
-    main()
+main()

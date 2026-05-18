@@ -13,10 +13,25 @@ References: models.py
 import logging
 from typing import Dict, List, Tuple, Optional
 from datetime import datetime, date, timedelta
+import numpy as np
 import pandas as pd
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
+
+
+def safe_sort_values(df: pd.DataFrame, by: str, ascending: bool = True) -> pd.DataFrame:
+    """Sort DataFrame without raising when empty or column missing."""
+    if df.empty or by not in df.columns:
+        return df
+    return df.sort_values(by, ascending=ascending)
+
+
+def safe_nlargest(df: pd.DataFrame, n: int, columns: str) -> pd.DataFrame:
+    """Return top rows without raising when empty or column missing."""
+    if df.empty or columns not in df.columns:
+        return df
+    return df.nlargest(n, columns)
 
 
 class EarningsEstimator:
@@ -191,6 +206,10 @@ class EarningsEstimator:
                 'confidence': str
             }
         """
+        review_count = int(review_count or 0)
+        rating = float(rating or 0.0)
+        category = str(category or "Unknown")
+
         # Estimate downloads
         estimated_downloads = EarningsEstimator.estimate_downloads_from_reviews(
             review_count, review_rate
@@ -352,12 +371,15 @@ class MetricsCalculator:
         Returns:
             Popularity score 0-100
         """
+        rating = float(rating or 0.0)
+        review_count = int(review_count or 0)
+
         # Rating component (0-25 points)
         rating_score = (rating / 5.0) * 25
 
         # Review count component (0-50 points)
         # Log scale: 1K = 10, 10K = 20, 100K = 30, 1M = 50
-        review_score = min(50, 10 + (10 * (1 + pd.np.log10(max(1, review_count)) / 6)))
+        review_score = min(50, 10 + (10 * (1 + np.log10(max(1, int(review_count or 0))) / 6)))
 
         # Rank component (0-25 points, if available)
         rank_score = 0
