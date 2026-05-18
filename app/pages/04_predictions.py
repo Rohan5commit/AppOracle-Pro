@@ -34,7 +34,19 @@ def _derive_market_gaps_from_simulations(sim_results):
 def _predict_top_builds(categories, market_gaps=None, simulation_results=None):
     try:
         from ai_simulations import predict_top_builds
-        return predict_top_builds(categories, market_gaps, simulation_results)
+
+        if market_gaps is None and simulation_results:
+            market_gaps = _derive_market_gaps_from_simulations(simulation_results)
+
+        try:
+            return predict_top_builds(
+                categories,
+                market_gaps=market_gaps,
+                simulation_results=simulation_results,
+            )
+        except TypeError:
+            # Older ai_simulations signature: predict_top_builds(categories, market_gaps)
+            return predict_top_builds(categories, market_gaps or {})
     except ImportError:
         return GrokSimulator()._mock_app_builds()
 from metrics.simulation import monte_carlo_category_growth, simulate_all_categories
