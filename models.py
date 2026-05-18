@@ -31,6 +31,13 @@ class FeedStatusEnum(str, Enum):
     ERROR = "error"
 
 
+class PredictionSourceEnum(str, Enum):
+    """Source of a prediction run"""
+    SIMULATION = "simulation"
+    GROK = "grok"
+    MOCK = "mock"
+
+
 class RSSFeed(Base):
     """
     Manages RSS feed sources for data collection.
@@ -94,6 +101,10 @@ class App(Base):
     rating = Column(Float, default=0.0)
     review_count = Column(Integer, default=0)
     current_rank = Column(Integer, nullable=True)
+    store_id = Column(String(64), nullable=True, index=True)
+    bundle_id = Column(String(255), nullable=True, index=True)
+    platform = Column(String(32), default="apple", nullable=False)
+    last_ingest_source = Column(String(64), nullable=True)
     rss_feed_id = Column(Integer, ForeignKey("rss_feeds.id"), nullable=True)
     first_seen = Column(DateTime, default=datetime.utcnow, nullable=False)
     last_updated = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
@@ -179,6 +190,25 @@ class DailyMetric(Base):
 
     def __repr__(self):
         return f"<DailyMetric(date={self.date}, apps={self.total_apps_tracked}, avg_rating={self.avg_rating})>"
+
+
+class PredictionRun(Base):
+    """
+    Persisted forecast / simulation run for audit and UI cache.
+    """
+    __tablename__ = "prediction_runs"
+
+    id = Column(Integer, primary_key=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    category = Column(String(100), nullable=True, index=True)
+    run_type = Column(String(64), nullable=False, default="category_growth")
+    source = Column(SQLEnum(PredictionSourceEnum), default=PredictionSourceEnum.SIMULATION, nullable=False)
+    params_json = Column(JSON, nullable=True)
+    results_json = Column(JSON, nullable=True)
+    model_version = Column(String(32), nullable=True)
+
+    def __repr__(self):
+        return f"<PredictionRun(type={self.run_type}, category={self.category}, source={self.source})>"
 
 
 class DataSnapshot(Base):

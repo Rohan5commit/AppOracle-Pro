@@ -58,7 +58,8 @@ data/exports/
 logs/
 
 # Streamlit
-.streamlit/
+.streamlit/*
+!.streamlit/config.toml
 .streamlit_cache/
 streamlit_cache/
 

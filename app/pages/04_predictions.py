@@ -19,8 +19,9 @@ from datetime import datetime
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from ai_simulations import GrokSimulator, predict_top_builds
+from ai_simulations import GrokSimulator, predict_top_builds, derive_market_gaps_from_simulations
 from data.pipeline import DatabaseConfig
+from metrics.simulation import monte_carlo_category_growth, simulate_all_categories
 from utils import DataFormatter
 from models import App
 
@@ -112,30 +113,18 @@ def get_grok_predictions() -> dict:
 
         top_categories = safe_nlargest(categories_df, 10, "app_count").to_dict("records")
 
-        # Get market gaps
-        market_gaps = {
-            "Games": [
-                "Cross-platform multiplayer without ads",
-                "AI-generated personalized content",
-                "VR/AR game experiences"
-            ],
-            "Productivity": [
-                "AI-powered task automation",
-                "Natural language command interface",
-                "Offline-first collaboration"
-            ],
-            "Health & Fitness": [
-                "Holistic wellness integration",
-                "Behavioral AI coaching",
-                "Community health challenges"
-            ]
-        }
+        session = DatabaseConfig.get_session()
+        sim_results = simulate_all_categories(session)
+        session.close()
 
-        # Get predictions
-        app_builds = predict_top_builds(top_categories, market_gaps)
+        market_gaps = derive_market_gaps_from_simulations(sim_results)
+        app_builds = predict_top_builds(
+            top_categories, market_gaps=market_gaps, simulation_results=sim_results
+        )
 
         return {
             "builds": app_builds,
+            "simulations": sim_results,
             "timestamp": datetime.now().isoformat(),
             "status": "success",
             "mock": use_mock,
@@ -317,26 +306,39 @@ def show_app_builds(predictions: dict):
 
 
 def show_category_growth(predictions: dict):
-    """Display category growth predictions"""
+    """Display category growth predictions from statistical simulation."""
     st.subheader("📈 Category Growth Forecasts")
 
     categories_df = get_category_metrics()
+    sim_results = predictions.get("simulations") or []
 
     if categories_df.empty:
         st.warning("No category data available")
         return
 
-    # Show top categories with mock growth forecasts
-    st.markdown("### Growth Projections")
+    st.markdown("### Growth Projections (Monte Carlo, 30-day horizon)")
 
+    sim_by_cat = {r["category"]: r for r in sim_results if r.get("category")}
     forecast_data = []
+    simulator = GrokSimulator()
+
     for _, row in categories_df.head(10).iterrows():
+        cat = row["category"]
+        sim = sim_by_cat.get(cat)
+        if not sim:
+            session = DatabaseConfig.get_session()
+            sim = monte_carlo_category_growth(session, cat)
+            session.close()
+        narrative = simulator.generate_narrative(sim)
+        p5, p95 = sim.get("percentile_5", 0), sim.get("percentile_95", 0)
+        med = sim.get("median_growth_pct", 0)
         forecast_data.append({
-            "Category": row["category"],
+            "Category": cat,
             "Current Apps": row["app_count"],
-            "6M Growth": "12-18%",
-            "12M Growth": "22-35%",
-            "Recommendation": "BUY" if row["avg_rating"] > 4.0 else "HOLD"
+            "Median Growth %": f"{med:.1f}%",
+            "P5–P95 %": f"{p5:.1f}% – {p95:.1f}%",
+            "P(positive)": f"{sim.get('probability_positive_growth', 0):.0f}%",
+            "Recommendation": narrative.get("recommendation", "HOLD"),
         })
 
     st.dataframe(pd.DataFrame(forecast_data), use_container_width=True)

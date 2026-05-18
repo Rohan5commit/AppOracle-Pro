@@ -22,6 +22,7 @@ import logging
 from datetime import datetime, timedelta, date
 from dotenv import load_dotenv
 import pandas as pd
+import plotly.express as px
 from sqlalchemy.orm import Session
 
 # Add parent directory to path for imports
@@ -34,6 +35,7 @@ from data.pipeline import (
     DataFetcher,
 )
 from utils import EarningsEstimator, MetricsCalculator, DataFormatter, safe_nlargest
+from app.ui_theme import apply_chart_style, plotly_config, render_lineage_banner, render_empty_state
 from models import App, DailyMetric, AppMetric
 
 # Configure logging
@@ -248,6 +250,7 @@ def main():
     with col2:
         st.title("📊 AppOracle Pro")
     st.markdown("#### Data Analytics Platform for App Ecosystem Insights")
+    render_lineage_banner()
 
     # Sidebar Configuration
     with st.sidebar:
@@ -400,17 +403,15 @@ def main():
             st.dataframe(df_cats, use_container_width=True)
 
             if show_charts:
-                # Chart: App count by category
-                chart_data = pd.DataFrame(cat_data)
-                chart_data["App Count"] = pd.to_numeric(
-                    chart_data["App Count"].astype(str)
+                chart_df = pd.DataFrame(cat_data)
+                fig = px.bar(
+                    chart_df, x="Category", y="App Count",
+                    title="Apps by Category", color="App Count",
+                    color_continuous_scale="Blues",
                 )
-                st.bar_chart(
-                    chart_data.set_index("Category")["App Count"],
-                    use_container_width=True
-                )
+                st.plotly_chart(apply_chart_style(fig), use_container_width=True, config=plotly_config())
         else:
-            st.info("No category data available")
+            render_empty_state("No category data", "Load demo data or run the Apple chart pipeline.")
 
     # Tab 3: Trends
     with tab3:
@@ -427,20 +428,23 @@ def main():
             ]
 
             if not daily_metrics_filtered.empty and show_charts:
-                # Line chart: Total apps over time
                 st.markdown("#### Total Apps Tracked Over Time")
-                line_data = daily_metrics_filtered.set_index("date")["total_apps"]
-                st.line_chart(line_data, use_container_width=True)
+                fig1 = px.line(
+                    daily_metrics_filtered, x="date", y="total_apps",
+                    markers=True, title="Total Apps",
+                )
+                st.plotly_chart(apply_chart_style(fig1), use_container_width=True, config=plotly_config())
 
-                # Line chart: Average rating over time
                 st.markdown("#### Average Rating Trend")
-                rating_data = daily_metrics_filtered.set_index("date")["avg_rating"]
-                st.line_chart(rating_data, use_container_width=True)
+                fig2 = px.line(
+                    daily_metrics_filtered, x="date", y="avg_rating",
+                    markers=True, title="Avg Rating",
+                )
+                st.plotly_chart(apply_chart_style(fig2), use_container_width=True, config=plotly_config())
 
-                # Line chart: New apps discovered
                 st.markdown("#### New Apps Discovered Daily")
-                new_apps_data = daily_metrics_filtered.set_index("date")["new_apps"]
-                st.bar_chart(new_apps_data, use_container_width=True)
+                fig3 = px.bar(daily_metrics_filtered, x="date", y="new_apps", title="New Apps")
+                st.plotly_chart(apply_chart_style(fig3), use_container_width=True, config=plotly_config())
             else:
                 st.info("No trend data available for selected date range")
         else:

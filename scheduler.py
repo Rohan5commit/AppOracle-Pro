@@ -216,31 +216,53 @@ class JobHandlers:
 
     @staticmethod
     def check_feed_status():
-        """Check and update RSS feed status"""
+        """HTTP probe feeds and mark stale/error status."""
+        import requests
+        from datetime import timedelta
+        from models import RSSFeed, FeedStatusEnum
+
         logger.info("Checking RSS feed status...")
+        status_report = {}
 
         try:
             session = DatabaseConfig.get_session()
-            from models import RSSFeed
-
             feeds = session.query(RSSFeed).all()
-            status_report = {}
+            now = datetime.utcnow()
+            stale_hours = int(os.getenv("FEED_STALE_HOURS", "6"))
 
             for feed in feeds:
-                last_fetched = feed.last_fetched
-                status = feed.status.value if hasattr(feed.status, 'value') else str(feed.status)
+                probe_error = None
+                try:
+                    headers = {"User-Agent": "AppOracle-Pro/1.0"}
+                    resp = requests.head(feed.url, timeout=10, headers=headers, allow_redirects=True)
+                    if resp.status_code >= 400:
+                        probe_error = f"HTTP {resp.status_code}"
+                except Exception as e:
+                    probe_error = str(e)
+
+                if probe_error:
+                    feed.status = FeedStatusEnum.ERROR
+                    feed.error_message = probe_error
+                elif feed.last_fetched and (now - feed.last_fetched) > timedelta(hours=stale_hours):
+                    feed.status = FeedStatusEnum.ERROR
+                    feed.error_message = f"Stale: last fetched > {stale_hours}h ago"
+                elif feed.last_fetched:
+                    feed.status = FeedStatusEnum.ACTIVE
+                    feed.error_message = None
+
                 status_report[feed.name] = {
-                    "status": status,
-                    "last_fetched": last_fetched.isoformat() if last_fetched else None
+                    "status": feed.status.value if hasattr(feed.status, "value") else str(feed.status),
+                    "last_fetched": feed.last_fetched.isoformat() if feed.last_fetched else None,
+                    "error": feed.error_message,
                 }
 
+            session.commit()
             session.close()
-
-            logger.info(f"Feed status: {status_report}")
+            logger.info("Feed status: %s", status_report)
             return status_report
 
         except Exception as e:
-            logger.error(f"Feed status check failed: {str(e)}")
+            logger.error("Feed status check failed: %s", e)
             return {}
 
     @staticmethod
@@ -280,14 +302,34 @@ class JobHandlers:
                     cat_data["avg_rating"] /= cat_data["app_count"]
                     category_list.append(cat_data)
 
-            session.close()
+            from metrics.simulation import simulate_all_categories, persist_prediction_run
+            from models import PredictionRun, PredictionSourceEnum
 
-            # Get predictions
+            sim_results = simulate_all_categories(session)
+            for r in sim_results:
+                if r.get("status") == "ok":
+                    persist_prediction_run(session, r, source="simulation")
+
             predictions = predict_top_builds(
-                sorted(category_list, key=lambda x: x["app_count"], reverse=True)[:10]
+                sorted(category_list, key=lambda x: x["app_count"], reverse=True)[:10],
+                simulation_results=sim_results,
             )
 
-            logger.info(f"Generated {len(predictions)} app build predictions")
+            session.add(
+                PredictionRun(
+                    category=None,
+                    run_type="top_builds",
+                    source=PredictionSourceEnum.GROK
+                    if os.getenv("GROK_API_KEY")
+                    else PredictionSourceEnum.MOCK,
+                    results_json={"builds": predictions},
+                    model_version="v1.0",
+                )
+            )
+            session.commit()
+            session.close()
+
+            logger.info("Generated %s app build predictions", len(predictions))
             return {"predictions_count": len(predictions), "status": "success"}
 
         except Exception as e:

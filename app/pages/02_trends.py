@@ -22,6 +22,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from data.pipeline import DatabaseConfig
 from utils import EarningsEstimator, MetricsCalculator, DataFormatter, safe_sort_values, safe_nlargest
+from metrics.simulation import simulate_all_categories
+from data.pipeline import DatabaseConfig
 from models import App, DailyMetric, AppMetric
 
 st.set_page_config(
@@ -507,6 +509,23 @@ def show_up_and_coming():
 def show_growth_metrics():
     """Display growth metrics over time"""
     st.subheader("📈 Market Growth Metrics")
+
+    session = DatabaseConfig.get_session()
+    sim_rows = simulate_all_categories(session)
+    session.close()
+    ok_sims = [r for r in sim_rows if r.get("status") == "ok"]
+    if ok_sims:
+        st.markdown("#### Category forecast (30-day Monte Carlo)")
+        sim_df = pd.DataFrame([
+            {
+                "Category": r["category"],
+                "Median %": r["median_growth_pct"],
+                "P5": r["percentile_5"],
+                "P95": r["percentile_95"],
+            }
+            for r in sorted(ok_sims, key=lambda x: x["median_growth_pct"], reverse=True)[:10]
+        ])
+        st.dataframe(sim_df, use_container_width=True)
 
     df = get_daily_metrics_history()
 

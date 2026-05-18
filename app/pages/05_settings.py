@@ -22,6 +22,8 @@ from data.pipeline import (
 from sqlalchemy import text
 from scheduler import get_scheduler, start_scheduler, stop_scheduler
 from data.seed import seed_demo_data
+from data.pipeline import get_ingest_health
+from ai_simulations import GrokSimulator, resolve_ai_provider
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -98,6 +100,24 @@ with tab1:
                 except Exception as e:
                     st.error(f"❌ Demo data load failed: {str(e)}")
                     logger.error("Seed error: %s", e)
+
+        st.markdown("### Ingest Health")
+        health = get_ingest_health()
+        st.metric("Apps tracked", health["total_apps"])
+        st.metric("Apps with reviews", f"{health['apps_with_reviews_pct']}%")
+        if health.get("last_ingest"):
+            st.caption(f"Last ingest: {health['last_ingest']}")
+        for feed in health.get("feeds", []):
+            st.text(f"{feed['name']}: {feed['status']} — {feed.get('error') or 'OK'}")
+
+        st.markdown("### Grok AI")
+        st.caption(f"AI_PROVIDER: {resolve_ai_provider()}")
+        if st.button("Test Grok connection", use_container_width=True):
+            result = GrokSimulator().test_connection()
+            if result.get("ok"):
+                st.success(result.get("message", "OK"))
+            else:
+                st.warning(result.get("message", "Unavailable"))
 
     with col2:
         st.markdown("### Database Information")
@@ -365,11 +385,11 @@ with tab4:
     with col2:
         st.markdown("### Technology Stack")
         st.markdown("""
-        - **Frontend**: Streamlit 2.4.0
-        - **Backend**: Python, SQLAlchemy 2.0.23
-        - **Data**: Pandas 2.3.0, NumPy
-        - **Visualization**: Plotly 5.17.0
-        - **Scheduling**: APScheduler 3.10.4
+        - **Frontend**: Streamlit 1.57.0
+        - **Backend**: Python 3.11+, SQLAlchemy 2.0.49
+        - **Data**: Pandas 3.0, NumPy 2.4, SciPy
+        - **Visualization**: Plotly 6.7
+        - **Scheduling**: APScheduler 3.11
         - **Database**: PostgreSQL, MySQL, SQLite
         """)
 

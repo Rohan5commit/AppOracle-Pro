@@ -26,6 +26,9 @@ from dotenv import load_dotenv
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from models import Base, RSSFeed, App, AppMetric, DailyMetric, FeedTypeEnum, FeedStatusEnum
+from metrics.estimates import reviews_to_downloads, total_downloads_estimate_for_apps
+from data.providers.apple_charts import AppleChartProvider
+from data.providers.base import ParsedAppEntry
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -301,6 +304,51 @@ class DataParser:
             return df
 
 
+class ProviderIngester:
+    """Ingest normalized provider entries into the database."""
+
+    @staticmethod
+    def entries_to_dataframe(entries: List[ParsedAppEntry]) -> pd.DataFrame:
+        if not entries:
+            return pd.DataFrame()
+        rows = [
+            {
+                "title": e.name,
+                "link": e.app_store_url,
+                "summary": e.description,
+                "author": e.developer,
+                "category": e.category,
+                "rating": e.rating,
+                "review_count": e.review_count,
+                "current_rank": e.current_rank,
+                "store_id": e.store_id,
+                "bundle_id": e.bundle_id,
+                "platform": e.platform,
+                "icon_url": e.icon_url,
+                "ingest_source": e.ingest_source,
+            }
+            for e in entries
+        ]
+        return pd.DataFrame(rows)
+
+    @staticmethod
+    def ingest_provider(
+        provider,
+        feed_type: str = "apple",
+        session: Optional[Session] = None,
+    ) -> Tuple[int, int, int]:
+        raw = provider.fetch_chart()
+        if raw.get("error"):
+            logger.error("Provider fetch failed: %s", raw["error"])
+            return (0, 0, 0)
+        entries = provider.parse_entries(raw)
+        df = ProviderIngester.entries_to_dataframe(entries)
+        if df.empty:
+            return (0, 0, 0)
+        df = DataParser.normalize_app_data(df)
+        return DatabaseUpserter.upsert_db(df, feed_type, session)
+
+
 class DatabaseUpserter:
     """Handles upserting data into the database"""
 
@@ -373,8 +421,45 @@ class DatabaseUpserter:
                         if pd.notna(row.get("rating")):
                             existing_app.rating = row["rating"]
                         if pd.notna(row.get("review_count")):
-                            existing_app.review_count = row["review_count"]
+                            existing_app.review_count = int(row["review_count"])
+                        if pd.notna(row.get("current_rank")):
+                            existing_app.current_rank = int(row["current_rank"])
+                        if pd.notna(row.get("store_id")):
+                            existing_app.store_id = str(row["store_id"])
+                        if pd.notna(row.get("bundle_id")):
+                            existing_app.bundle_id = str(row["bundle_id"])
+                        if pd.notna(row.get("platform")):
+                            existing_app.platform = str(row["platform"])
+                        if pd.notna(row.get("ingest_source")):
+                            existing_app.last_ingest_source = str(row["ingest_source"])
+                        if pd.notna(row.get("icon_url")):
+                            existing_app.icon_url = str(row["icon_url"])
                         existing_app.last_updated = datetime.utcnow()
+
+                        today = date.today()
+                        existing_metric = session.query(AppMetric).filter_by(
+                            app_id=existing_app.id, date=today
+                        ).first()
+                        if existing_metric:
+                            existing_metric.rank = existing_app.current_rank
+                            existing_metric.rating = existing_app.rating
+                            existing_metric.review_count = existing_app.review_count
+                            existing_metric.downloads_estimate = reviews_to_downloads(
+                                existing_app.review_count or 0
+                            )
+                        else:
+                            session.add(
+                                AppMetric(
+                                    app_id=existing_app.id,
+                                    date=today,
+                                    rank=existing_app.current_rank,
+                                    rating=existing_app.rating,
+                                    review_count=existing_app.review_count,
+                                    downloads_estimate=reviews_to_downloads(
+                                        existing_app.review_count or 0
+                                    ),
+                                )
+                            )
 
                         updated_count += 1
                         logger.debug(f"Updated app: {existing_app.name}")
@@ -386,9 +471,15 @@ class DatabaseUpserter:
                             category=row["category"],
                             description=row["summary"],
                             developer=row["author"],
-                            rating=row.get("rating", 0.0),
-                            review_count=row.get("review_count", 0),
-                            rss_feed_id=feed.id
+                            rating=float(row.get("rating", 0.0) or 0.0),
+                            review_count=int(row.get("review_count", 0) or 0),
+                            current_rank=int(row["current_rank"]) if pd.notna(row.get("current_rank")) else None,
+                            store_id=str(row["store_id"]) if pd.notna(row.get("store_id")) else None,
+                            bundle_id=str(row["bundle_id"]) if pd.notna(row.get("bundle_id")) else None,
+                            platform=str(row.get("platform", "apple")),
+                            last_ingest_source=str(row.get("ingest_source", feed_type)),
+                            icon_url=str(row["icon_url"]) if pd.notna(row.get("icon_url")) else None,
+                            rss_feed_id=feed.id,
                         )
                         session.add(app)
                         session.flush()
@@ -400,8 +491,10 @@ class DatabaseUpserter:
                         metric = AppMetric(
                             app_id=app.id,
                             date=date.today(),
+                            rank=app.current_rank,
                             rating=app.rating,
-                            review_count=app.review_count
+                            review_count=app.review_count,
+                            downloads_estimate=reviews_to_downloads(app.review_count or 0),
                         )
                         session.add(metric)
 
@@ -476,9 +569,8 @@ class MetricsCalculator:
             avg_rating_result = session.query(func.avg(App.rating)).scalar()
             avg_rating = float(avg_rating_result) if avg_rating_result else 0.0
 
-            # Estimate total downloads (sum of review_count * multiplier)
-            total_reviews = session.query(func.sum(App.review_count)).scalar()
-            total_downloads = int((total_reviews or 0) * 10) if total_reviews else 0
+            apps = session.query(App).all()
+            total_downloads = total_downloads_estimate_for_apps(apps)
 
             # Create daily metric
             daily_metric = DailyMetric(
@@ -505,6 +597,39 @@ class MetricsCalculator:
         finally:
             if should_close_session:
                 session.close()
+
+
+def get_ingest_health(session: Optional[Session] = None) -> Dict:
+    """Return ingest health summary for Settings / lineage UI."""
+    should_close = False
+    if session is None:
+        session = DatabaseConfig.get_session()
+        should_close = True
+    try:
+        total = session.query(App).count()
+        with_reviews = session.query(App).filter(App.review_count > 0).count()
+        feeds = session.query(RSSFeed).all()
+        latest_feed = max(
+            (f.last_fetched for f in feeds if f.last_fetched),
+            default=None,
+        )
+        return {
+            "total_apps": total,
+            "apps_with_reviews_pct": round(100 * with_reviews / total, 1) if total else 0.0,
+            "feeds": [
+                {
+                    "name": f.name,
+                    "status": f.status.value if hasattr(f.status, "value") else str(f.status),
+                    "last_fetched": f.last_fetched.isoformat() if f.last_fetched else None,
+                    "error": f.error_message,
+                }
+                for f in feeds
+            ],
+            "last_ingest": latest_feed.isoformat() if latest_feed else None,
+        }
+    finally:
+        if should_close:
+            session.close()
 
 
 class PipelineOrchestrator:
@@ -534,20 +659,15 @@ class PipelineOrchestrator:
         try:
             # Apple data pipeline
             if apple:
-                logger.info("Starting Apple data pipeline...")
-                apple_data = DataFetcher.fetch_apple_rss()
-
-                if apple_data.get("error"):
-                    results["apple"]["error"] = apple_data["error"]
-                    logger.error(f"Apple fetch failed: {apple_data['error']}")
-                else:
-                    apple_df = DataParser.parse_to_df(apple_data, "apple")
-                    apple_df = DataParser.normalize_app_data(apple_df)
-                    inserted, updated, errors = DatabaseUpserter.upsert_db(apple_df, "apple", session)
-                    results["apple"]["success"] = True
-                    results["apple"]["inserted"] = inserted
-                    results["apple"]["updated"] = updated
-                    results["apple"]["errors"] = errors
+                logger.info("Starting Apple chart pipeline...")
+                provider = AppleChartProvider()
+                inserted, updated, errors = ProviderIngester.ingest_provider(
+                    provider, "apple", session
+                )
+                results["apple"]["success"] = inserted + updated > 0
+                results["apple"]["inserted"] = inserted
+                results["apple"]["updated"] = updated
+                results["apple"]["errors"] = errors
 
             # Google data pipeline
             if google:

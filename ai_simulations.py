@@ -12,7 +12,7 @@ References: data/pipeline.py, models.py, utils.py
 import logging
 import json
 import os
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
 import pandas as pd
@@ -24,6 +24,33 @@ load_dotenv()
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+REQUIRED_BUILD_KEYS = {
+    "rank", "name", "category", "revenue_potential", "success_probability"
+}
+
+
+def resolve_ai_provider() -> str:
+    """Resolve AI provider: auto | grok | mock."""
+    mode = (os.getenv("AI_PROVIDER") or "auto").lower()
+    if mode in ("grok", "mock"):
+        return mode
+    if os.getenv("GROK_API_KEY") and GROK_AVAILABLE:
+        return "grok"
+    return "mock"
+
+
+def validate_json_response(data: Dict, required_keys: set) -> bool:
+    if not isinstance(data, dict):
+        return False
+    return required_keys.issubset(data.keys())
+
+
+def validate_builds_list(builds: List[Dict]) -> bool:
+    if not isinstance(builds, list) or not builds:
+        return False
+    return all(validate_json_response(b, REQUIRED_BUILD_KEYS) for b in builds[:3])
+
 
 # Try to import Grok SDK (optional - graceful degradation if not available)
 try:
@@ -68,7 +95,72 @@ class GrokSimulator:
 
     def is_available(self) -> bool:
         """Check if Grok client is available and initialized"""
-        return self.client is not None
+        return resolve_ai_provider() == "grok" and self.client is not None
+
+    def test_connection(self) -> Dict[str, Any]:
+        """Health check for Grok API."""
+        if resolve_ai_provider() == "mock":
+            return {"ok": False, "mode": "mock", "message": "AI_PROVIDER=mock or no API key"}
+        if not GROK_AVAILABLE:
+            return {"ok": False, "mode": "unavailable", "message": "xai-grok-sdk not installed"}
+        if not self.api_key:
+            return {"ok": False, "mode": "no_key", "message": "GROK_API_KEY not set"}
+        if not self.client:
+            return {"ok": False, "mode": "init_failed", "message": "GrokClient failed to initialize"}
+        try:
+            response = self.client.complete(
+                prompt='Return JSON only: {"status":"ok"}',
+                use_fast_reasoning=True,
+                max_tokens=32,
+                temperature=0,
+            )
+            parsed = self._parse_grok_response(response)
+            ok = parsed.get("status") == "ok"
+            return {"ok": ok, "mode": "grok", "message": "Connected" if ok else "Unexpected response"}
+        except Exception as e:
+            return {"ok": False, "mode": "error", "message": str(e)}
+
+    def generate_narrative(self, simulation_result: Dict) -> Dict:
+        """
+        Generate human-readable narrative from computed simulation stats.
+        Grok explains numbers; does not invent percentiles.
+        """
+        if resolve_ai_provider() == "mock" or not self.client:
+            return {
+                "summary": (
+                    f"Category {simulation_result.get('category', 'N/A')}: "
+                    f"median growth {simulation_result.get('median_growth_pct', 0)}% "
+                    f"(P5–P95: {simulation_result.get('percentile_5')}–"
+                    f"{simulation_result.get('percentile_95')}%)."
+                ),
+                "recommendation": "BUY"
+                if simulation_result.get("median_growth_pct", 0) > 5
+                else "HOLD",
+                "source": "mock",
+            }
+
+        prompt = f"""Explain this statistically computed forecast in 2 sentences. Do NOT change the numbers.
+
+{json.dumps(simulation_result)}
+
+Return JSON: {{"summary": "...", "recommendation": "BUY|HOLD|SELL"}}"""
+        try:
+            response = self.client.complete(
+                prompt=prompt, use_fast_reasoning=True, max_tokens=400, temperature=0.3
+            )
+            result = self._parse_grok_response(response)
+            if validate_json_response(result, {"summary", "recommendation"}):
+                result["source"] = "grok"
+                return result
+        except Exception as e:
+            logger.error("Narrative generation failed: %s", e)
+        cat = simulation_result.get("category", "N/A")
+        med = simulation_result.get("median_growth_pct", 0)
+        return {
+            "summary": f"Category {cat}: median growth {med}% (statistical model).",
+            "recommendation": "BUY" if med > 5 else "HOLD",
+            "source": "fallback",
+        }
 
     def monte_carlo_trends(
         self,
@@ -608,22 +700,40 @@ def run_monte_carlo_simulation(trends_data: str) -> Dict:
     return simulator.monte_carlo_trends(trends_data)
 
 
+def derive_market_gaps_from_simulations(sim_results: List[Dict]) -> Dict[str, List[str]]:
+    """Build market gap hints from high-volatility / high-growth categories."""
+    gaps: Dict[str, List[str]] = {}
+    for r in sim_results:
+        if r.get("status") != "ok":
+            continue
+        cat = r.get("category", "Unknown")
+        if r.get("median_growth_pct", 0) > 8:
+            gaps[cat] = [
+                "AI-powered personalization",
+                "Offline-first experience",
+                "Cross-platform sync",
+            ]
+        elif r.get("volatility", 0) > 15:
+            gaps[cat] = ["Niche underserved segment", "Premium positioning"]
+    return gaps
+
+
 def predict_top_builds(
     categories: List[Dict],
-    market_gaps: Optional[Dict] = None
+    market_gaps: Optional[Dict] = None,
+    simulation_results: Optional[List[Dict]] = None,
 ) -> List[Dict]:
     """
-    Quick function to predict top app builds.
-
-    Args:
-        categories: Top categories data
-        market_gaps: Identified market gaps
-
-    Returns:
-        List of predicted app builds
+    Predict top app builds; optional simulation_results for scoring context.
     """
     simulator = get_grok_simulator()
-    return simulator.predict_app_builds(categories, market_gaps)
+    gaps = market_gaps
+    if gaps is None and simulation_results:
+        gaps = derive_market_gaps_from_simulations(simulation_results)
+    builds = simulator.predict_app_builds(categories, gaps or {})
+    if validate_builds_list(builds):
+        return builds
+    return simulator._mock_app_builds()
 
 
 if __name__ == "__main__":

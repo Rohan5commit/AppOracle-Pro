@@ -9,6 +9,7 @@ import random
 from datetime import date, datetime, timedelta
 
 from data.pipeline import DatabaseConfig, MetricsCalculator
+from metrics.estimates import reviews_to_downloads, total_downloads_estimate_for_apps
 from models import App, AppMetric, DailyMetric, FeedTypeEnum, FeedStatusEnum, RSSFeed
 
 logger = logging.getLogger(__name__)
@@ -113,7 +114,9 @@ def seed_demo_data(force: bool = False) -> dict:
                         rank=max(1, (app.current_rank or 50) + random.randint(-5, 5)),
                         rating=min(5.0, max(1.0, (app.rating or 4.0) + drift)),
                         review_count=max(0, (app.review_count or 0) - days_ago * random.randint(10, 50)),
-                        downloads_estimate=max(0, (app.review_count or 0) * 8),
+                        downloads_estimate=reviews_to_downloads(
+                            max(0, (app.review_count or 0) - days_ago * random.randint(10, 50))
+                        ),
                     )
                 )
                 created["metrics"] += 1
@@ -130,7 +133,7 @@ def seed_demo_data(force: bool = False) -> dict:
                     new_apps_discovered=random.randint(0, 3),
                     updated_apps=random.randint(5, 20),
                     avg_rating=round(sum(a.rating or 0 for a in apps) / total, 2),
-                    total_downloads_estimate=sum((a.review_count or 0) * 10 for a in apps),
+                    total_downloads_estimate=total_downloads_estimate_for_apps(apps),
                 )
             )
             created["daily_metrics"] += 1
