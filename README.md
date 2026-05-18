@@ -191,3 +191,4 @@ pytest tests/ -v
 ---
 
 **Built with Python, Streamlit, and optional Grok AI — help us make app market research accessible to everyone.**
+// Add lineage banner
