@@ -21,8 +21,21 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from ai_simulations import GrokSimulator, predict_top_builds
 from data.pipeline import DatabaseConfig
-from utils import DataFormatter, safe_sort_values, safe_nlargest
+from utils import DataFormatter
 from models import App
+
+try:
+    from utils import safe_sort_values, safe_nlargest
+except ImportError:
+    def safe_sort_values(df, by, ascending=True):
+        if df.empty or by not in df.columns:
+            return df
+        return df.sort_values(by, ascending=ascending)
+
+    def safe_nlargest(df, n, columns):
+        if df.empty or columns not in df.columns:
+            return df
+        return df.nlargest(n, columns)
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
