@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 import plotly.graph_objects as go
 import streamlit as st
 
-from data.pipeline import DatabaseConfig, get_ingest_health
+from data.health import get_ingest_health
 from metrics.estimates import MODEL_VERSION
 
 BRAND_PRIMARY = "#2563eb"

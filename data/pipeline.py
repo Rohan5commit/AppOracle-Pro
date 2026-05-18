@@ -59,10 +59,34 @@ class DatabaseConfig:
 
     @staticmethod
     def init_db():
-        """Initialize database tables"""
+        """Initialize database tables and apply lightweight SQLite migrations."""
         engine = DatabaseConfig.get_engine()
         Base.metadata.create_all(engine)
+        DatabaseConfig._migrate_sqlite_schema(engine)
         logger.info("Database tables initialized")
+
+    @staticmethod
+    def _migrate_sqlite_schema(engine) -> None:
+        """Add new App columns on existing SQLite DBs (create_all does not alter tables)."""
+        if "sqlite" not in str(engine.url):
+            return
+        from sqlalchemy import text
+
+        new_columns = [
+            ("store_id", "VARCHAR(64)"),
+            ("bundle_id", "VARCHAR(255)"),
+            ("platform", "VARCHAR(32) DEFAULT 'apple'"),
+            ("last_ingest_source", "VARCHAR(64)"),
+        ]
+        with engine.connect() as conn:
+            existing = {
+                row[1]
+                for row in conn.execute(text("PRAGMA table_info(apps)")).fetchall()
+            }
+            for name, col_type in new_columns:
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE apps ADD COLUMN {name} {col_type}"))
+            conn.commit()
 
 
 class DataFetcher:
@@ -599,39 +623,6 @@ class MetricsCalculator:
                 session.close()
 
 
-def get_ingest_health(session: Optional[Session] = None) -> Dict:
-    """Return ingest health summary for Settings / lineage UI."""
-    should_close = False
-    if session is None:
-        session = DatabaseConfig.get_session()
-        should_close = True
-    try:
-        total = session.query(App).count()
-        with_reviews = session.query(App).filter(App.review_count > 0).count()
-        feeds = session.query(RSSFeed).all()
-        latest_feed = max(
-            (f.last_fetched for f in feeds if f.last_fetched),
-            default=None,
-        )
-        return {
-            "total_apps": total,
-            "apps_with_reviews_pct": round(100 * with_reviews / total, 1) if total else 0.0,
-            "feeds": [
-                {
-                    "name": f.name,
-                    "status": f.status.value if hasattr(f.status, "value") else str(f.status),
-                    "last_fetched": f.last_fetched.isoformat() if f.last_fetched else None,
-                    "error": f.error_message,
-                }
-                for f in feeds
-            ],
-            "last_ingest": latest_feed.isoformat() if latest_feed else None,
-        }
-    finally:
-        if should_close:
-            session.close()
-
-
 class PipelineOrchestrator:
     """Orchestrates the complete data pipeline"""
 
@@ -700,6 +691,10 @@ class PipelineOrchestrator:
 
         logger.info(f"Pipeline execution complete: {results}")
         return results
+
+
+# Re-export for backward compatibility (implementation in data.health)
+from data.health import get_ingest_health  # noqa: E402
 
 
 if __name__ == "__main__":

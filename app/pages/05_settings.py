@@ -22,7 +22,7 @@ from data.pipeline import (
 from sqlalchemy import text
 from scheduler import get_scheduler, start_scheduler, stop_scheduler
 from data.seed import seed_demo_data
-from data.pipeline import get_ingest_health
+from data.health import get_ingest_health
 from ai_simulations import GrokSimulator, resolve_ai_provider
 
 # Configure logging
